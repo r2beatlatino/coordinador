@@ -234,6 +234,17 @@ ok("seguridad/ajustes" in GE.permisos(P, JEFA, "r2beat2013")["acciones"]
 cod, _ = pedir(JEFA, "POST", "seguridad/ajustes", {"max_cuentas_maquina": 2})
 ok(cod == 200 and VISTO[-1]["ruta"].endswith("seguridad/ajustes") and VISTO[-1]["cuerpo"] == {"max_cuentas_maquina": 2},
    "el ADMIN cambia los interruptores (viaja tal cual)")
+# ★ 28-nov · LO PERMITIDO: ver la lista es de «seguridad»; permitir / quitar el permiso, SÓLO ADMIN (vale para todos)
+cod, _ = pedir(MR2, "GET", "seguridad/permitidos")
+ok(cod == 200 and VISTO[-1]["ruta"].split("?")[0].endswith("seguridad/permitidos"), "moderador con seguridad: ve lo permitido")
+for ruta in (f"seguridad/permitir/{EV}", "seguridad/permitido/quitar"):
+    n = len(VISTO)
+    cod, _ = pedir(MR2, "POST", ruta, {"regla": "dll_desconocida"})
+    ok(cod == 403 and len(VISTO) == n, f"⟲ un moderador (aun con seguridad) no puede: POST {ruta} 403 y no viaja")
+    cod, _ = pedir(JEFA, "POST", ruta, {"regla": "dll_desconocida", "firma": "2df15a9f0dfa"})
+    ok(cod == 200 and VISTO[-1]["ruta"].endswith(ruta), f"el ADMIN sí: POST {ruta}")
+cod, _ = callado(GE.poner_permisos, CO, P, JEFA, {"uid": MR2, "juego": "r2beat2013", "acciones": ["seguridad/permitir"]})
+ok(cod == 400, f"⟲ «seguridad/permitir» no se puede asignar: 400 ({cod})")
 n = len(VISTO)
 cod, _ = pedir(JEFA, "POST", "seguridad/evento/NO-ES-UN-ID", {})
 ok(cod == 404 and len(VISTO) == n, "⟲ un id de evento con otra forma: 404 y no viaja")
