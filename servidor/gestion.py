@@ -70,7 +70,11 @@ ASIGNABLES = {
 SOLO_ADMIN = {"seguridad/ajustes": "Cambiar los interruptores de seguridad (topes por PC / IP, baneo por PC)",
               # ★ 28-nov (Eñeños: «una pastilla "Permitido" para marcar X y mandarlo a la sección "Permitido"»):
               #   permitir vale PARA TODOS (esa dll deja de vigilarse en todas las cuentas) ⇒ sólo ADMIN
-              "seguridad/permitir": "Permitir algo del antitrampa para todos (una dll, un módulo…) y quitar el permiso"}
+              "seguridad/permitir": "Permitir algo del antitrampa para todos (una dll, un módulo…) y quitar el permiso",
+              # ★ 29-nov (Eñeños: «switches activar desactivar castigos de exp rcoin … sancionar o ignorar»): prender o
+              #   apagar un castigo vale para TODOS los jugadores, y sancionar suma faltas / banea ⇒ sólo ADMIN
+              "seguridad/castigos": "Prender y apagar los castigos de EXP y Rcoin del antitrampa (para todos)",
+              "seguridad/sancionar": "Sancionar desde Seguridad (falta, advertencia, suspensión, baneo)"}
 RED = "_red"                       # la «fila» de los permisos de toda la red (la cuenta Eñeños, no un juego)
 ASIGNABLES_RED = ("clave",)
 # lo que se puede asignar en cada tipo de servidor
@@ -118,6 +122,15 @@ RUTAS = [
     ("GET", r"seguridad/permitidos", "seguridad"),
     ("POST", rf"seguridad/permitir/{_EV}", "seguridad/permitir"),
     ("POST", r"seguridad/permitido/quitar", "seguridad/permitir"),
+    # ★ 29-nov: EL REDISEÑO de Seguridad — los castigos en vivo, los jugadores con su falta, sancionar / ignorar,
+    #   la nota de lo permitido y el historial con «Deshacer» (lo de un ADMIN, el juego sólo deja que lo deshaga un ADMIN)
+    ("POST", r"seguridad/castigos", "seguridad/castigos"),
+    ("GET", r"seguridad/jugadores", "seguridad"),
+    ("POST", rf"seguridad/jugador/{_EV}/ignorar", "seguridad"),
+    ("POST", rf"seguridad/jugador/{_EV}/sancionar", "seguridad/sancionar"),
+    ("POST", r"seguridad/permitido/nota", "seguridad/permitir"),
+    ("GET", r"seguridad/historial", "seguridad"),
+    ("POST", rf"seguridad/deshacer/{_N}", "seguridad"),
     # ★ 27-nov: los CUPONES DE ROPA (cupon.py del juego, por su panel: `cupones`). El POST lo rearma `_cupon_de_ropa`.
     ("GET", r"cupones", "cupones"),
     ("POST", r"cupones", "cupones"),
@@ -625,6 +638,30 @@ def _cupon_de_ropa(url, cuerpo, quien, admin):
             "premios": [{"item": item, "dias": dias, "cant": 1}], "nota": nota}, None
 
 
+def _seguridad_cuentas(P, pase, ruta, d, quien):
+    """★ 29-nov · con pases, la escalera del antitrampa (faltas y baneo) la lleva Cuenta Eñeños, no el juego:
+      · la lista de jugadores y el resumen dicen las faltas y en qué falta banea DE ACÁ (`portero`);
+      · deshacer una sanción: el juego deshace lo suyo y devuelve `cuentas_deshacer` = {enenos_id, desbanear}; la
+        falta (y el baneo del antitrampa) se saca acá. Nunca llega al navegador."""
+    if d.get("faltas_en") == "coordinador" or (d.get("castigos") or {}).get("faltas_en") == "coordinador":
+        baneo_en = P._antitrampa_baneo_en()
+        if d.get("faltas_en") == "coordinador":
+            d["baneo_en"] = baneo_en
+        if isinstance(d.get("castigos"), dict) and d["castigos"].get("faltas_en") == "coordinador":
+            d["castigos"]["baneo_en"] = baneo_en
+        for f in d.get("jugadores") or []:
+            if isinstance(f, dict) and isinstance(f.get("eid"), int) and f["eid"] > 0:
+                f["faltas"] = P.antitrampa_faltas_de(f["eid"], pase)
+    cd = d.pop("cuentas_deshacer", None)
+    if ruta.startswith("seguridad/deshacer/") and isinstance(cd, dict):
+        eid = cd.get("enenos_id")
+        if isinstance(eid, int) and not isinstance(eid, bool) and eid > 0:
+            r = P.antitrampa_deshacer(eid, pase, desbanear=bool(cd.get("desbanear")), quien=quien)
+            d["mensaje"] = (d.get("mensaje") or "Deshecho") + (f" · le quedan {r['faltas']} falta(s)"
+                                                               + (" y ya no está baneada" if r["desbaneada"] else ""))
+    return d
+
+
 def pedir(CO, P, viewer, jid, entorno, metodo, ruta, query=None, cuerpo=None):
     """-> (código, datos). `ruta` = la del panel del juego (`usuario/123/rcoin`)."""
     if not _juego_ok(CO, P, viewer, jid):
@@ -687,6 +724,8 @@ def pedir(CO, P, viewer, jid, entorno, metodo, ruta, query=None, cuerpo=None):
         P._auditar(viewer, f"gestión · {accion}", None, pase, ruta[:120])
     if accion == "cupones" and metodo == "GET" and ruta == "cupones" and cod == 200:
         d = _cupones_para(d, quien, admin)
+    if accion.startswith("seguridad") and cod == 200 and isinstance(d, dict):
+        d = _seguridad_cuentas(P, pase, ruta, d, quien)
     if ruta == "catalogo" and cod == 200 and isinstance(d, dict):     # ★ 27-nov: cuáles son collab (para Cupones)
         for f in d.get("filas") or []:
             if isinstance(f, dict):

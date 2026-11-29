@@ -251,6 +251,51 @@ function ok(cond, texto) {
     'Permitidos: la lista con «Quitar permiso», la firma escapada');
   run(`JSP.g.seg.perm = {disponible: true, permitidos: []};`);
   ok(run(`cuerpoSeguridad(JSP).includes('Nada permitido todavía')`), '⟲ Permitidos: vacía, lo dice');
+  // ★ 29-nov · EL REDISEÑO: castigos (switches, sólo ADMIN), jugadores con su falta, permitidos editables, deshacer
+  run(`var casR = Object.assign({}, segR, {no_cobran: 3, esperan: 2, castigos: {disponible: true, todos: true, silencioso: true, baneo_en: 3, faltas_en: 'coordinador',
+      grupos: [{k:'imposible', t:'Resultados imposibles', d:'x', on:true}, {k:'sindll', t:'Sin antitrampa', d:'x', on:true}, {k:'toolbit', t:'ToolBit', d:'<i>x</i>', on:false},
+               {k:'bots', t:'Bots', d:'x', on:true}, {k:'alterado', t:'Alterado', d:'x', on:true}]}});
+    var jugD = {estado:'abierto', total:2, baneo_en:3, faltas_en:'coordinador', jugadores:[
+      {login:'k', uid:7, nick:'<img src=x>', estado:'abierto', evento:'ab'.repeat(16), regla:'modulo_prohibido', que:'<b>Usó</b> ToolBit', firma:'toolbit.dll', zona:null,
+       descripcion:'<script>y</script>', faltas:2, no_cobra:true, veces:3, otras:[]},
+      {login:'m', uid:8, nick:'Mapache', estado:'abierto', evento:'cd'.repeat(16), regla:'codigo_modificado', que:'Tocó la memoria', firma:'0x005010E5', zona:'zona:0x00501000', faltas:0},
+      {login:'z', uid:9, nick:'Zizi', estado:'abierto', evento:'ef'.repeat(16), regla:'llegada_imposible', que:'Llegó rápido', firma:'', faltas:null}]};
+    var histD = [{id:5, cuando:1764400000, por:'coordinador:jefa', que:'Apagó «ToolBit»', puede_deshacer:true, solo_admin:true},
+                 {id:4, cuando:1764390000, por:'coordinador:modr2', que:'Ignoró a Ana', puede_deshacer:true, solo_admin:false}];
+    var JCA = mkS(['ver','seguridad','seguridad/castigos','seguridad/sancionar','seguridad/permitir','seguridad/ajustes']), JCM = mkS(['ver','seguridad']);
+    for (const X of [JCA, JCM]) X.g.seg = {estado:'nuevo', riesgo:'', jugador:'', vista:'abierto', r: casR, ev: segEvF, jug: jugD, hist: histD,
+      perm: {disponible:true, nota_editable:true, permitidos:[{regla:'codigo_modificado', que:'Tocó la memoria', firma:'zona:0x004FE000', por:'jefa', cuando:'2026-11-29 10:00:00', nota:'<u>Ñ2Hock</u>'}]}, t: 1};`);
+  ok(run(`(cuerpoSeguridad(JCA).match(/data-accion="g-seg-castigo"/g) || []).length === 7`), 'Castigos: el ADMIN tiene 7 switches (todos + 5 grupos + en silencio)');
+  ok(run(`{ const m = cuerpoSeguridad(JCM); !m.includes('data-accion="g-seg-castigo"') && (m.match(/class="g-sw" role="switch"[^>]*disabled/g) || []).length === 7 }`),
+    '⟲ Castigos: el moderador los ve apagados (sin acción)');
+  ok(run(`{ const h = cuerpoSeguridad(JCA); h.includes('aria-label="ToolBit" data-accion="g-seg-castigo" data-k="toolbit"') && h.includes('<b>3 jugadores no cobran</b>') && !h.includes('<i>x</i>') }`),
+    'Castigos: el grupo apagado y cuántos no cobran (la descripción, escapada)');
+  run(`JCA.g.seg.r = Object.assign({}, casR, {castigos: Object.assign({}, casR.castigos, {todos:false})});`);
+  ok(run(`{ const h = cuerpoSeguridad(JCA); h.includes('Apagados: todos cobran') && h.includes('g-seg-apagados') }`), 'Castigos: «todos» apagado se dice arriba');
+  run(`JCA.g.seg.r = Object.assign({}, segR);`);
+  ok(run(`{ const h = cuerpoSeguridad(JCA); h.includes('todavía no sabe prender') && !h.includes('g-seg-castigo') && h.includes('data-accion="g-seg-ajustes"') }`),
+    '⟲ Castigos: un juego viejo lo dice, sin switches, y los topes siguen ahí');
+  run(`JCA.g.seg.r = casR;`);
+  ok(run(`{ const h = cuerpoSeguridad(JCA); !h.includes('<img src=x>') && !h.includes('<script>y') && !h.includes('<b>Usó</b>') && h.includes('&lt;b&gt;Usó') }`),
+    'Jugadores: apodo, falta y descripción van escapados');
+  ok(run(`{ const h = cuerpoSeguridad(JCA); (h.match(/data-accion="g-seg-sancionar"/g) || []).length === 3 && (h.match(/data-accion="g-seg-ignorar"/g) || []).length === 3
+      && (h.match(/data-accion="g-seg-permitir-j"/g) || []).length === 2 }`), 'Jugadores: Sancionar e Ignorar en cada fila; Permitir sólo si se sabe QUÉ (⟲ sin firma, no)');
+  ok(run(`{ const h = cuerpoSeguridad(JCM); !h.includes('data-accion="g-seg-sancionar"') && (h.match(/data-accion="g-seg-ignorar"/g) || []).length === 3 && !h.includes('data-accion="g-seg-permitir-j"') }`),
+    '⟲ Jugadores: el moderador ignora, pero Sancionar y Permitir le aparecen con candado');
+  ok(run(`{ const h = cuerpoSeguridad(JCA); h.includes('lleva 2 faltas') && h.includes('sería su 3.ª falta: <b class="g-rojo">baneo</b>') && h.includes('sería su 1.ª falta: fuera') }`),
+    'Jugadores: cuántas faltas lleva y qué le tocaría (la 3.ª = baneo)');
+  ok(run(`cuerpoSeguridad(JCA).includes('<b>no cobra</b>') || cuerpoSeguridad(JCA).includes('chip oro">no cobra')`), 'Jugadores: «no cobra» si hoy su carrera no paga');
+  ok(run(`{ const h = cuerpoSeguridad(JCA); h.includes('<code>0x004FE000</code>–<code>0x004FEFFF</code>') && h.includes('&lt;u&gt;Ñ2Hock') && h.includes('data-accion="g-seg-nota"') }`),
+    'Permitidos: la zona de memoria como rango, la nota escapada y editable');
+  ok(run(`!cuerpoSeguridad(JCM).includes('data-accion="g-seg-nota"') && !cuerpoSeguridad(JCM).includes('data-accion="g-seg-quitar"')`), '⟲ Permitidos: el moderador no edita ni quita');
+  ok(run(`{ const a = cuerpoSeguridad(JCA), m = cuerpoSeguridad(JCM); (a.match(/data-accion="g-seg-deshacer"/g) || []).length === 2
+      && (m.match(/data-accion="g-seg-deshacer"/g) || []).length === 1 && m.includes('data-h="4"') && !m.includes('data-h="5"') }`),
+    'Deshacer: el ADMIN todo; ⟲ el moderador sólo lo que no es de ADMIN');
+  run(`JCA.g.seg.jug = Object.assign({}, jugD, {estado:'sancionado', jugadores:[Object.assign({}, jugD.jugadores[1], {estado:'sancionado', deshacer:12, revisado_por:'jefa', nota:'1.ª falta'})]});`);
+  ok(run(`{ const h = cuerpoSeguridad(JCA); h.includes('data-accion="g-seg-deshacer" data-h="12"') && !h.includes('data-accion="g-seg-sancionar"') && h.includes('chip rojo">Sancionado') }`),
+    'Jugadores: un sancionado se ve como tal, con su Deshacer (⟲ sin Sancionar)');
+  ok(run(`cuerpoSeguridad(JCA).includes('Los eventos uno por uno') && !cuerpoSeguridad(JS1).includes('Los eventos uno por uno') && cuerpoSeguridad(JS1).includes('Eventos del antitrampa')`),
+    'Eventos: con el rediseño quedan plegados; ⟲ en un juego viejo, a la vista como antes');
   run(`var Fpc = {pc:{pcs:[{pc:'02fab1d8', primera:'2026-11-26 13:10', ultima:'2026-11-26 13:11', veces:3, baneada:false,
       otras_cuentas:[{uid:9, nick:'<i>Beto</i>'}]}], alguna_baneada:false}};`);
   ok(run(`const h3 = pcHtml(JS1, Fpc); h3.includes('#/j/r2beat2013/live/personas/9') && h3.includes('&lt;i&gt;Beto') && !h3.includes('g-pc-perdonar')`),

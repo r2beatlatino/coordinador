@@ -47,6 +47,7 @@ def ok(cond, que):
 
 
 FICHA = "ficha-de-prueba"
+JUGADOR = {"eid": None}             # ★ 29-nov: el Eñeños ID del jugador sancionado (lo usa el juego falso)
 VISTO = []
 LOCK = threading.Lock()
 PRIVADOS = {"ip": "192.0.2.5", "ips": [{"ip": "192.0.2.5", "pais": "PE"}], "login": "cuenta5",
@@ -111,6 +112,10 @@ class Juego(BaseHTTPRequestHandler):
             return self._mandar(200, {"filas": [f for f in CATALOGO if str(f["id"]) == q]})
         if self.path.split("?")[0].endswith("/cupones"):                    # ★ 27-nov: la lista de cupones
             return self._mandar(200, dict(respuesta(), cupones=copy.deepcopy(CUPONES_JUEGO)))
+        if self.path.split("?")[0].endswith("/seguridad/jugadores"):          # ★ 29-nov: con pases (faltas en Eñeños)
+            return self._mandar(200, {**respuesta(), "faltas_en": "coordinador", "baneo_en": 9, "jugadores": [
+                {"login": "cuenta5", "eid": JUGADOR["eid"], "faltas": 0, "evento": "ab" * 16, "que": "Usó ToolBit"},
+                {"login": "cuenta6", "faltas": 7, "evento": "cd" * 16, "que": "Combo imposible"}]})
         if self.path.split("?")[0].endswith("/cupones/canjes"):
             return self._mandar(200, dict(respuesta(), canjes=[{"uid": 5, "apodo": "Jugador5", "cuando": 1}]))
         return self._mandar(200, respuesta())
@@ -122,6 +127,9 @@ class Juego(BaseHTTPRequestHandler):
         self._anotar(d)
         if d.get("valor") == 333 or d.get("cantidad") == 222:
             return self._mandar(400, dict(respuesta(), error="ese uid no tiene personaje"))
+        if "/seguridad/deshacer/" in self.path:                              # ★ 29-nov: la falta la saca el Coordinador
+            return self._mandar(200, {**respuesta(), "ok": True, "mensaje": "Deshecho: Sancionó a Jugador5: 3.ª falta (baneada)",
+                                      "cuentas_deshacer": {"enenos_id": JUGADOR["eid"], "desbanear": True}})
         if self.path.split("?")[0].endswith("/gmnpc") and d.get("npc"):      # ★ 27-nov: la GM NPC recién creada
             return self._mandar(200, dict(respuesta(), ok=True, usuario="gmnpc_ab12cd34", clave="Cl4ve-de-1-uso", nick="GM-King"))
         return self._mandar(200, dict(respuesta(), ok=True, antes="luna", despues=d.get("licencia", "luna")))
@@ -248,6 +256,56 @@ ok(cod == 400, f"⟲ «seguridad/permitir» no se puede asignar: 400 ({cod})")
 n = len(VISTO)
 cod, _ = pedir(JEFA, "POST", "seguridad/evento/NO-ES-UN-ID", {})
 ok(cod == 404 and len(VISTO) == n, "⟲ un id de evento con otra forma: 404 y no viaja")
+
+# ★ 29-nov · EL REDISEÑO: castigos y sancionar SÓLO ADMIN; ver jugadores, ignorar y deshacer con «seguridad"
+#   (el juego decide quién deshace qué). Con pases, las faltas y el baneo del antitrampa son de Cuenta Eñeños.
+print("1b2 · seguridad: castigos, jugadores, sancionar, deshacer")
+for ruta, cuerpo in (("seguridad/castigos", {"grupo": "toolbit", "on": False}),
+                     (f"seguridad/jugador/{EV}/sancionar", {"accion": "falta"}),
+                     ("seguridad/permitido/nota", {"regla": "x", "firma": "y", "nota": "z"})):
+    n = len(VISTO)
+    cod, _ = pedir(MR2, "POST", ruta, cuerpo)
+    ok(cod == 403 and len(VISTO) == n, f"⟲ un moderador (aun con seguridad) no puede: POST {ruta} 403 y no viaja")
+    cod, _ = pedir(JEFA, "POST", ruta, cuerpo)
+    ok(cod == 200 and VISTO[-1]["ruta"].endswith(ruta) and VISTO[-1]["cuerpo"] == cuerpo, f"el ADMIN sí (tal cual): {ruta}")
+for accion in ("seguridad/castigos", "seguridad/sancionar"):
+    cod, _ = callado(GE.poner_permisos, CO, P, JEFA, {"uid": MR2, "juego": "r2beat2013", "acciones": [accion]})
+    ok(cod == 400, f"⟲ «{accion}» no se puede asignar: 400 ({cod})")
+for metodo, ruta in (("GET", "seguridad/historial"), ("POST", f"seguridad/jugador/{EV}/ignorar")):
+    cod, _ = pedir(MR2, metodo, ruta, {} if metodo == "POST" else None)
+    ok(cod == 200 and VISTO[-1]["ruta"].split("?")[0].endswith(ruta), f"moderador con seguridad: {metodo} {ruta} pasa")
+n = len(VISTO)
+cod, _ = pedir(JEFA, "POST", "seguridad/jugador/NO-ES/ignorar", {})
+ok(cod == 404 and len(VISTO) == n, "⟲ ignorar con un id de otra forma: 404 y no viaja")
+JUGADOR["eid"] = MGB                                   # una cuenta Eñeños cualquiera, sancionada en R2Beat
+with P._escribir:
+    _c = P._propia()
+    _c.execute("INSERT OR REPLACE INTO antitrampa_faltas (uid, juego, faltas) VALUES (?, 'r2beat2013', 3)", (MGB,))
+    _c.execute("INSERT OR REPLACE INTO baneos (uid, juego, desde, quien, motivo, hasta) VALUES "
+               "(?, 'r2beat2013', 'x', 'antitrampa', 'Antitrampa: farmeo (3.ª falta)', NULL)", (MGB,))
+    _c.commit()
+cod, d = pedir(JEFA, "GET", "seguridad/jugadores")
+fs = {f["evento"]: f for f in d.get("jugadores", [])}
+ok(cod == 200 and fs["ab" * 16]["faltas"] == 3 and d["baneo_en"] == 3,
+   f"las faltas y el escalón de baneo salen de Cuenta Eñeños ({fs['ab' * 16]['faltas']}, {d.get('baneo_en')})")
+ok(fs["cd" * 16]["faltas"] == 7, "⟲ una fila sin Eñeños ID se queda con lo que dijo el juego")
+cod, d = pedir(MR2, "GET", "seguridad/jugadores")
+ok(cod == 200 and all("login" not in f for f in d["jugadores"]), "al moderador se le saca el login de cada fila")
+cod, d = pedir(JEFA, "POST", "seguridad/deshacer/7", {})
+ok(cod == 200 and "cuentas_deshacer" not in d and P.antitrampa_faltas_de(MGB, "r2beat2013") == 2
+   and P.baneo_vigente(MGB, "r2beat2013") is None and "le quedan 2" in d["mensaje"],
+   f"deshacer una sanción: Cuenta Eñeños le saca la falta y el baneo del antitrampa ({d.get('mensaje')})")
+with P._escribir:
+    _c = P._propia()
+    _c.execute("INSERT OR REPLACE INTO baneos (uid, juego, desde, quien, motivo, hasta) VALUES "
+               "(?, 'r2beat2013', 'x', 'jefa', 'baneo a mano', NULL)", (MGB,))
+    _c.commit()
+cod, d = pedir(JEFA, "POST", "seguridad/deshacer/8", {})
+ok(cod == 200 and P.antitrampa_faltas_de(MGB, "r2beat2013") == 1 and P.baneo_vigente(MGB, "r2beat2013") is not None,
+   "⟲ un baneo puesto A MANO por un ADMIN no lo levanta el deshacer del antitrampa")
+for _ in range(3):
+    callado(P.antitrampa_deshacer, MGB, "r2beat2013")
+ok(P.antitrampa_faltas_de(MGB, "r2beat2013") == 0, "⟲ las faltas nunca bajan de 0")
 
 # ★ 27-nov · los CUPONES DE ROPA: «cupones» se asigna; el pedido lo REARMA el Coordinador (una prenda, sin Rcoin)
 print("1c · cupones de ropa")
