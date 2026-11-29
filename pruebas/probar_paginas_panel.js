@@ -236,6 +236,21 @@ function ok(cond, texto) {
   ok(run(`!cuerpoSeguridad(JS1).includes('sólo <b>anota</b>') && cuerpoSeguridad(JS1).includes('<b>2</b> a la vez')`), '⟲ con tope 2 ya no dice que sólo anota');
   ok(run(`const h2 = cuerpoSeguridad(JS1); (h2.match(/data-accion="g-seg-ev"/g) || []).length === 2 && h2.includes('data-ev="' + 'ab'.repeat(16))
       && !h2.includes('data-ev="' + 'cd'.repeat(16))`), 'Seguridad: botones sólo en el evento abierto (⟲ el descartado no tiene)');
+  // ★ 28-nov · la pastilla «Permitido» (sólo ADMIN) y la sección «Permitidos»
+  ok(run(`!cuerpoSeguridad(JS1).includes('g-seg-permitir')`), '⟲ Permitido: un server viejo (eventos sin «firma») no muestra la pastilla');
+  run(`var segEvF = segEv.map(e => Object.assign({}, e, {firma: e.estado === 'nuevo' ? '<u>2df15a9f0dfa</u>' : ''}));
+    var JSP = mkS(['ver','seguridad','seguridad/permitir']); JSP.g.seg = {estado:'nuevo', riesgo:'', jugador:'', r: segR, ev: segEvF, t: 1};
+    JS1.g.seg.ev = segEvF;`);
+  ok(run(`const h4 = cuerpoSeguridad(JSP); (h4.match(/data-accion="g-seg-permitir"/g) || []).length === 1 && h4.includes('data-ev="' + 'ab'.repeat(16))`),
+    'Permitido: el ADMIN ve la pastilla en el evento abierto (⟲ el descartado no la tiene)');
+  ok(run(`const h5 = cuerpoSeguridad(JS1); !h5.includes('data-accion="g-seg-permitir"') && h5.includes('Permitido<span class="sr">')`),
+    '⟲ Permitido: el moderador la ve apagada (con candado)');
+  ok(run(`cuerpoSeguridad(JSP).includes('aria-pressed="false">Permitidos')`), 'Permitido: el filtro «Permitidos» (la sección)');
+  run(`JSP.g.seg.estado = 'permitido'; JSP.g.seg.ev = []; JSP.g.seg.perm = {disponible: true, permitidos: [{regla:'dll_desconocida', firma:'<u>2df15a9f0dfa</u>', por:'jefa', cuando:'2026-11-28 15:00:00', nota:'ReShade'}]};`);
+  ok(run(`const h6 = cuerpoSeguridad(JSP); h6.includes('data-accion="g-seg-quitar"') && h6.includes('data-regla="dll_desconocida"') && !h6.includes('<u>') && h6.includes('&lt;u&gt;')`),
+    'Permitidos: la lista con «Quitar permiso», la firma escapada');
+  run(`JSP.g.seg.perm = {disponible: true, permitidos: []};`);
+  ok(run(`cuerpoSeguridad(JSP).includes('Nada permitido todavía')`), '⟲ Permitidos: vacía, lo dice');
   run(`var Fpc = {pc:{pcs:[{pc:'02fab1d8', primera:'2026-11-26 13:10', ultima:'2026-11-26 13:11', veces:3, baneada:false,
       otras_cuentas:[{uid:9, nick:'<i>Beto</i>'}]}], alguna_baneada:false}};`);
   ok(run(`const h3 = pcHtml(JS1, Fpc); h3.includes('#/j/r2beat2013/live/personas/9') && h3.includes('&lt;i&gt;Beto') && !h3.includes('g-pc-perdonar')`),

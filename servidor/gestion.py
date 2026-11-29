@@ -67,7 +67,10 @@ ASIGNABLES = {
     "gm_npc": ("Cuentas GM NPC: crear cuentas de una sesión (NPC en la sala, rates, campanas, anuncios)", None),
 }
 # ★ 26-nov: acciones que NO se asignan: sólo un ADMIN (el permiso no existe para un moderador).
-SOLO_ADMIN = {"seguridad/ajustes": "Cambiar los interruptores de seguridad (topes por PC / IP, baneo por PC)"}
+SOLO_ADMIN = {"seguridad/ajustes": "Cambiar los interruptores de seguridad (topes por PC / IP, baneo por PC)",
+              # ★ 28-nov (Eñeños: «una pastilla "Permitido" para marcar X y mandarlo a la sección "Permitido"»):
+              #   permitir vale PARA TODOS (esa dll deja de vigilarse en todas las cuentas) ⇒ sólo ADMIN
+              "seguridad/permitir": "Permitir algo del antitrampa para todos (una dll, un módulo…) y quitar el permiso"}
 RED = "_red"                       # la «fila» de los permisos de toda la red (la cuenta Eñeños, no un juego)
 ASIGNABLES_RED = ("clave",)
 # lo que se puede asignar en cada tipo de servidor
@@ -111,6 +114,10 @@ RUTAS = [
     ("POST", rf"seguridad/evento/{_EV}", "seguridad"),
     ("POST", rf"usuario/{_N}/maquina/perdonar", "seguridad"),
     ("POST", r"seguridad/ajustes", "seguridad/ajustes"),
+    # ★ 28-nov: LO PERMITIDO (seguridad_panel.permitir / quitar_permiso del juego)
+    ("GET", r"seguridad/permitidos", "seguridad"),
+    ("POST", rf"seguridad/permitir/{_EV}", "seguridad/permitir"),
+    ("POST", r"seguridad/permitido/quitar", "seguridad/permitir"),
     # ★ 27-nov: los CUPONES DE ROPA (cupon.py del juego, por su panel: `cupones`). El POST lo rearma `_cupon_de_ropa`.
     ("GET", r"cupones", "cupones"),
     ("POST", r"cupones", "cupones"),
