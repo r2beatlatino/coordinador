@@ -1816,6 +1816,45 @@ body.test .t-cruce { background: linear-gradient(180deg, rgba(42,35,24,.97), rgb
 .g-seg-ev-quien { font-weight: 600; }
 .g-seg-ev p, .g-seg-pc p { margin: 6px 0 0; overflow-wrap: anywhere; }
 .g-seg-ev .accs, .g-seg-pc + .accs { margin-top: 8px; }
+/* ★ 29-nov · el rediseño de Seguridad: los switches de castigo, los jugadores, permitidos y el historial */
+.g-seg-col { display: flex; flex-direction: column; gap: 16px; }
+.g-seg-ahora { margin: 0 0 10px; color: var(--tx-2); }
+.g-sws { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.g-sws li { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-top: 1px solid var(--line); }
+.g-sws li:first-child { border-top: 0; }
+.g-sws li.g-sw-todos { background: var(--panel-2); }
+.g-sw-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.g-sw-txt small { color: var(--tx-3); font-size: 12.5px; }
+.g-sw-est { font: 700 12px var(--cond); letter-spacing: .04em; text-transform: uppercase; color: var(--tx-4); white-space: nowrap; }
+.g-sw-est.on { color: var(--amber); }
+.g-sw { position: relative; flex: none; width: 46px; height: 26px; padding: 0; border-radius: 99px; border: 1px solid var(--line-2); background: var(--panel-3); cursor: pointer; }
+.g-sw .g-sw-bola { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--tx-3); transition: left .15s; }
+.g-sw[aria-checked="true"] { background: rgba(255,179,71,.22); border-color: var(--amber); }
+.g-sw[aria-checked="true"] .g-sw-bola { left: 23px; background: var(--amber); }
+.g-sw:disabled { cursor: not-allowed; opacity: .55; }
+.g-sw:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.g-seg-apagados .g-sws li:not(.g-sw-todos) { opacity: .5; }
+.g-seg-mas { margin-top: 12px; }
+.g-seg-mas summary, .g-seg-detalle > summary { cursor: pointer; color: var(--tx-2); font-weight: 600; }
+.g-seg-mas[open] summary { margin-bottom: 10px; }
+.g-seg-detalle[open] > summary { margin-bottom: 12px; }
+.g-seg-detalle > summary b { display: inline-flex; align-items: center; gap: 6px; }
+.g-seg-jug, .g-seg-perm-l, .g-seg-hist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.g-seg-jug li, .g-seg-perm-l li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,.03); }
+.g-seg-jug-txt, .g-seg-perm-l li > div:first-child { flex: 1 1 320px; min-width: 0; }
+.g-seg-jug p, .g-seg-perm-l p { margin: 4px 0 0; overflow-wrap: anywhere; }
+.g-seg-falta { font-size: 14.5px; }
+.g-seg-jug .accs, .g-seg-perm-l .accs { margin-left: auto; }
+.g-rojo { color: var(--red); }
+.g-desh { color: var(--cyan); }
+.g-seg-hist li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 13px; }
+.g-seg-hist li > span:nth-child(2) { flex: 1; min-width: 200px; }
+.g-deshecho { text-decoration: line-through; color: var(--tx-4); }
+.g-sn-ops { display: flex; flex-direction: column; gap: 8px; }
+.g-sn-op { text-align: left; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: var(--r); border: 1px solid var(--line-2); background: var(--panel-2); color: var(--tx); cursor: pointer; font: inherit; }
+.g-sn-op small { color: var(--tx-3); }
+.g-sn-op[aria-checked="true"] { border-color: var(--red); box-shadow: inset 0 0 0 1px var(--red); }
+@media (prefers-reduced-motion: reduce) { .g-sw .g-sw-bola { transition: none; } }
 
 /* ★ 27-nov · los CUPONES DE ROPA de R2Beat 2013 (tres pasos: la prenda, el plazo, cuántos y cuántos usos) */
 .g-cup-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 16px; align-items: start; }

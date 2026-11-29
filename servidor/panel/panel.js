@@ -1698,65 +1698,159 @@ function nuevoG(mios) {
 JC_TABS.seguridad = ['Seguridad', 'lock'];
 const RIESGO_EV = { informativo: ['Info', ''], bajo: ['Bajo', ''], medio: ['Medio', 'oro'], alto: ['Alto', 'rojo'], critico: ['Crítico', 'rojo'] };
 const ESTADO_EV = { nuevo: 'Nuevo', revisado: 'Revisado', confirmado: 'Confirmado', descartado: 'Descartado', sancionado: 'Sancionado', permitido: 'Permitido' };
+/* ★ 29-nov · EL REDISEÑO (Eñeños: «switches activar desactivar castigos de exp rcoin + lista de usuarios, + en la fila del
+   usuario su falta + sancionar o ignorar o marcar a la lista de permitidos, lista de permitidos editable, todo puede ir
+   o volver a un estado pasado»; boceto aprobado). Tres partes y el historial:
+     1 · Castigos de EXP y Rcoin   un switch para todos y uno por grupo (ToolBit, bots…), AL INSTANTE (sólo ADMIN)
+     2 · Jugadores detectados      una fila por cuenta: su falta, cuántas lleva, y Sancionar · Ignorar · Permitir
+     3 · Permitidos                lo permitido para todos, con su nota (editable) y Quitar
+         Lo que se hizo            cada cambio, con «Deshacer»
+   Los eventos uno por uno (lo de antes) quedan abajo, para mirar el detalle. Un juego sin el rediseño (prod viejo)
+   sigue mostrando los eventos como antes. */
+const VISTAS_SEG = [['abierto', 'Por decidir'], ['sancionado', 'Sancionados'], ['ignorado', 'Ignorados'], ['permitido', 'Permitidos'], ['todo', 'Todos']];
+const ESTADO_FILA = { abierto: ['Por decidir', ''], sancionado: ['Sancionado', 'rojo'], ignorado: ['Ignorado', ''], permitido: ['Permitido', 'verde'] };
+// la «firma» en criollo: una zona de memoria se dice como rango; lo demás va como código
+const ZONA_RE = /^zona:0x([0-9A-Fa-f]{8})$/;
+const firmaTxt = f => { const m = ZONA_RE.exec(String(f || '')); if (!m) return f ? `<code>${esc(f)}</code>` : '<span class="tenue">la regla entera</span>';
+  const ini = parseInt(m[1], 16); return `zona de memoria <code>0x${m[1].toUpperCase()}</code>–<code>0x${(ini + 0xFFF).toString(16).toUpperCase().padStart(8, '0')}</code>`; };
 // ★ 28-nov: qué cosa se permite (la firma del evento: el md5 de la dll, el módulo…); sin firma = la regla entera
-const queEv = e => (e.firma ? `${esc(e.regla)} · <code>${esc(e.firma)}</code>` : `${esc(e.regla)} <span class="tenue">(la regla entera)</span>`);
+const queEv = e => `${esc(e.que || e.regla)} · ${firmaTxt(e.firma)}`;
 const EV_ID = /^[0-9a-f]{8,64}$/;
 const tieneSeg = J => !!(J && J.g && J.g.ok && !esC(J) && puedeG(J, 'seguridad'));
 async function cargarSeguridad(J) {
   const G = J.g; if (!G || G.segCargando) return;
-  G.seg = G.seg || { estado: 'nuevo', riesgo: '', jugador: '' };
+  G.seg = G.seg || { estado: 'nuevo', riesgo: '', jugador: '', vista: 'abierto' };
+  const s = G.seg;
   G.segCargando = true;
   const q = new URLSearchParams({ limite: '100' });
-  if (G.seg.estado) q.set('estado', G.seg.estado);
-  if (G.seg.riesgo) q.set('riesgo_min', G.seg.riesgo);
-  if (G.seg.jugador) q.set('jugador', G.seg.jugador);
-  const [r, e, p] = await Promise.all([api(gRuta(J, 'seguridad')), api(gRuta(J, 'seguridad/eventos?' + q)),
-    G.seg.estado === 'permitido' ? api(gRuta(J, 'seguridad/permitidos')) : Promise.resolve(null)]);
+  if (s.estado) q.set('estado', s.estado);
+  if (s.riesgo) q.set('riesgo_min', s.riesgo);
+  if (s.jugador) q.set('jugador', s.jugador);
+  const qj = new URLSearchParams({ estado: s.vista || 'abierto' });
+  if (s.jugador) qj.set('jugador', s.jugador);
+  const [r, e, p, j, h] = await Promise.all([api(gRuta(J, 'seguridad')), api(gRuta(J, 'seguridad/eventos?' + q)),
+    api(gRuta(J, 'seguridad/permitidos')), api(gRuta(J, 'seguridad/jugadores?' + qj)), api(gRuta(J, 'seguridad/historial'))]);
   G.segCargando = false;
   if (S.jc !== J) return;
-  G.seg.perm = p && p.ok ? p.d : null;
-  G.seg.r = r.ok ? r.d : null; G.seg.err = r.ok ? null : errTxt(r);
-  G.seg.ev = e.ok ? e.d.eventos || [] : null; G.seg.everr = e.ok ? null : errTxt(e);
-  G.seg.t = Date.now();
-  if (J.tab === 'seguridad') { const c = $('#gSeg'); if (c) c.innerHTML = cuerpoSeguridad(J); }
+  s.perm = p.ok ? p.d : null;
+  s.r = r.ok ? r.d : null; s.err = r.ok ? null : errTxt(r);
+  s.ev = e.ok ? e.d.eventos || [] : null; s.everr = e.ok ? null : errTxt(e);
+  s.jug = j.ok ? j.d : null;                                     // null = el juego todavía no tiene el rediseño
+  s.hist = h.ok ? h.d.historial || [] : null;
+  s.t = Date.now();
+  pintarSeguridad(J);
 }
+function pintarSeguridad(J) { if (J.tab === 'seguridad') { const c = $('#gSeg'); if (c) c.innerHTML = cuerpoSeguridad(J); } }
 function edSeguridad(J) { return `<div id="gSeg" role="tabpanel" aria-labelledby="jcTab-seguridad">${cuerpoSeguridad(J)}</div>`; }
 const topeTxt = n => (Number(n) ? `<b>${Number(n)}</b> a la vez` : '<b>sin tope</b>');
-function cuerpoSeguridad(J) {
-  const G = J.g, s = G.seg;
-  if (!s || !s.t) return `<div class="caja g-cargando"><span class="esq" style="height:120px"></span><span class="esq" style="height:240px"></span><span class="tenue">Cargando la seguridad…</span></div>`;
-  if (!s.r) return `<section class="caja">${vacio('No se pudo leer la seguridad del juego', s.err || 'Pruebe en un rato.')}</section>`;
-  const a = s.r.ajustes || {}, m = s.r.maquina || {}, h = s.r.eventos_hoy || {};
-  const admin = puedeG(J, 'seguridad/ajustes');
-  const fila = (t, v, sub = '') => `<li><span>${t}</span>${v}${sub ? `<small>${sub}</small>` : ''}</li>`;
-  const inter = `<section class="caja" aria-labelledby="gSegInt"><div class="caja-cab"><h3 id="gSegInt">${ic('lock', 's16')}Interruptores</h3><span class="sub">valen al instante, sin reiniciar</span></div>
-    <ul class="g-seg-lista">${fila('Cuentas por PC', topeTxt(a.max_cuentas_maquina))}${fila('Baneo por PC', `<b>${a.baneo_maquina ? 'Prendido' : 'Apagado'}</b>`, 'banear una cuenta banea también sus PC')}${fila('Cuentas por IP', topeTxt(a.max_cuentas_ip))}</ul>
+// un switch: prendido / apagado; sin permiso, apagado con candado
+function swSeg(J, k, on, etiqueta, puede) {
+  return `<button type="button" class="g-sw" role="switch" aria-checked="${!!on}" aria-label="${esc(etiqueta)}"${puede ? ` data-accion="g-seg-castigo" data-k="${esc(k)}"` : ' disabled title="Sólo ADMIN"'}><span class="g-sw-bola"></span></button>`;
+}
+function bloqueCastigos(J) {
+  const s = J.g.seg, c = (s.r && s.r.castigos) || {}, a = (s.r && s.r.ajustes) || {}, m = (s.r && s.r.maquina) || {};
+  const puede = puedeG(J, 'seguridad/castigos');
+  const nc = Number((s.r && s.r.no_cobran) || 0), esp = Number((s.r && s.r.esperan) || 0);
+  const ahora = `<p class="g-seg-ahora">${nc ? `<b>${miles(nc)} ${nc === 1 ? 'jugador no cobra' : 'jugadores no cobran'}</b> ahora` : 'Ahora <b>todos cobran</b>'}
+    · ${esp ? `<b>${miles(esp)} ${esp === 1 ? 'cuenta espera' : 'cuentas esperan'}</b> que se decida su sanción` : 'nadie espera sanción'}</p>`;
+  const cab = `<div class="caja-cab"><h3 id="gSegCas">${ic('coins', 's16')}Castigos de EXP y Rcoin</h3><span class="sub">prendido = esa carrera no le paga EXP ni Rcoin · vale al instante, sin reiniciar</span></div>`;
+  const fila = (k, on, t, d, extra = '') => `<li${extra}><div class="g-sw-txt"><b>${esc(t)}</b><small>${d}</small></div>
+    <span class="g-sw-est ${on ? 'on' : ''}">${k === 'todos' ? (on ? 'Prendidos' : 'Apagados') : on ? 'No cobra' : 'Sólo anota'}</span>${swSeg(J, k, on, t, puede)}</li>`;
+  const grupos = (c.grupos || []).map(g => fila(g.k, g.on, g.t, esc(g.d))).join('');
+  const baneo = Number(c.baneo_en) ? `a la <b>${Number(c.baneo_en)}.ª</b> falta, baneo para siempre (1.ª fuera · 2.ª fuera con advertencia)` : '<b>nunca</b> banea solo';
+  const mas = `<details class="g-seg-mas"${c.disponible ? '' : ' open'}><summary>${c.disponible ? 'Más ajustes: cómo se sanciona, cuentas por PC e IP' : 'Cuentas por PC e IP'}</summary>
+    <ul class="g-seg-lista">
+      ${c.disponible ? `<li><span>Sancionar en silencio<small>prendido: el jugador no se entera y la sanción la decide un ADMIN abajo; apagado: lo echa en el momento</small></span>
+        <span class="g-sw-est ${c.silencioso ? 'on' : ''}">${c.silencioso ? 'En silencio' : 'Al instante'}</span>${swSeg(J, 'silencioso', c.silencioso, 'Sancionar en silencio', puede)}</li>
+      <li><span>La escalera de faltas<small>${c.faltas_en === 'coordinador' ? 'la lleva Cuenta Eñeños (vale para toda la cuenta)' : 'la lleva el juego'}</small></span><span>${baneo}</span></li>` : ''}
+      <li><span>Cuentas por PC</span>${topeTxt(a.max_cuentas_maquina)}</li>
+      <li><span>Baneo por PC<small>banear una cuenta banea también sus PC</small></span><b>${a.baneo_maquina ? 'Prendido' : 'Apagado'}</b></li>
+      <li><span>Cuentas por IP</span>${topeTxt(a.max_cuentas_ip)}</li>
+    </ul>
     ${!Number(a.max_cuentas_maquina) && !a.baneo_maquina ? `<p class="tenue g-nota">${ic('info', 's14')} La máquina sólo <b>anota</b>: registra qué cuentas entran desde cada PC, pero todavía no rechaza a nadie.</p>` : ''}
-    <div class="accs">${admin ? `<button type="button" class="btn chico" data-accion="g-seg-ajustes">${ic('lock', 's14')}Cambiar</button>`
-      : `<button type="button" class="btn chico g-sin" disabled title="Sólo ADMIN">${ic('lock', 's14')}Cambiar<span class="sr"> (sólo ADMIN)</span></button>`}</div></section>`;
-  const maq = `<section class="caja" aria-labelledby="gSegMaq"><div class="caja-cab"><h3 id="gSegMaq">${ic('users', 's16')}La máquina (HWID)</h3><span class="sub">cada PC por una huella, nunca la MAC</span></div>
-    <ul class="g-seg-lista">${fila('PC anotadas', `<b>${miles(m.pcs)}</b>`)}${fila('Cuentas', `<b>${miles(m.cuentas)}</b>`)}${fila('PC con más de una cuenta', `<b>${miles(m.pcs_compartidas)}</b>`)}${fila('La PC con más cuentas', `<b>${miles(m.max_cuentas_en_una_pc)}</b>`)}${fila('PC baneadas', `<b>${miles(m.pcs_baneadas)}</b>`)}</ul>
-    <p class="tenue g-nota">${ic('info', 's14')} Qué cuentas comparten PC se ve en la ficha de cada personaje.</p></section>`;
-  const rh = h.riesgo || {};
-  const hoy = `<section class="caja" aria-labelledby="gSegHoy"><div class="caja-cab"><h3 id="gSegHoy">${ic('alert', 's16')}Antitrampa · hoy</h3><span class="sub">${miles(h.total)} ${Number(h.total) === 1 ? 'evento' : 'eventos'} · ${miles(h.cuentas)} ${Number(h.cuentas) === 1 ? 'cuenta' : 'cuentas'}</span></div>
-    <div class="chips">${Object.keys(RIESGO_EV).filter(k => rh[k]).map(k => `<span class="chip ${RIESGO_EV[k][1]}">${RIESGO_EV[k][0]} <b>${miles(rh[k])}</b></span>`).join('') || '<span class="tenue">Nada hoy.</span>'}</div></section>`;
+    <p class="tenue g-nota"><span>${miles(m.pcs)} PC anotadas · ${miles(m.pcs_compartidas)} con más de una cuenta (la que más, ${miles(m.max_cuentas_en_una_pc)}) · ${miles(m.pcs_baneadas)} baneadas. Quién comparte PC se ve en la ficha de cada personaje.</span></p>
+    <div class="accs">${puedeG(J, 'seguridad/ajustes') ? `<button type="button" class="btn chico" data-accion="g-seg-ajustes">${ic('lock', 's14')}Cambiar topes</button>`
+      : `<button type="button" class="btn chico g-sin" disabled title="Sólo ADMIN">${ic('lock', 's14')}Cambiar topes<span class="sr"> (sólo ADMIN)</span></button>`}</div></details>`;
+  if (!c.disponible) {
+    return `<section class="caja" aria-labelledby="gSegCas">${cab}<p class="tenue g-nota">${ic('info', 's14')} Este servidor todavía no sabe prender y apagar los castigos en vivo: llega con la próxima actualización del juego.</p>${mas}</section>`;
+  }
+  return `<section class="caja${c.todos ? '' : ' g-seg-apagados'}" aria-labelledby="gSegCas">${cab}${ahora}
+    <ul class="g-sws">${fila('todos', c.todos, 'Todos los castigos', c.todos ? 'Prendidos: cada uno hace lo que dice abajo.' : '<b>Apagados: todos cobran.</b> Se sigue anotando todo.', ' class="g-sw-todos"')}${grupos}</ul>
+    ${puede ? '' : `<p class="tenue g-nota">${ic('lock', 's14')} Prender y apagar castigos es sólo de ADMIN.</p>`}${mas}</section>`;
+}
+function proximaFalta(n, baneo) {
+  const k = Number(n || 0) + 1, b = Number(baneo || 0);
+  if (b && k >= b) return `sería su ${k}.ª falta: <b class="g-rojo">baneo</b>`;
+  if (b && k === b - 1) return `sería su ${k}.ª falta: fuera con advertencia`;
+  return `sería su ${k}.ª falta: fuera`;
+}
+function bloqueJugadores(J) {
+  const s = J.g.seg, d = s.jug;
+  if (!d) return '';
+  const boton = (k, t) => `<button type="button" class="chipb" data-accion="g-seg-vista" data-k="${k}" aria-pressed="${(s.vista || 'abierto') === k}">${t}</button>`;
+  const filtros = `<div class="g-seg-filtros"><div class="chips" role="group" aria-label="Qué jugadores">${VISTAS_SEG.map(([k, t]) => boton(k, t)).join('')}</div>
+    <label class="campo g-seg-q"><span class="sr">Jugador</span><input id="gSegQ" maxlength="60" autocomplete="off" placeholder="Apodo o usn" value="${esc(s.jugador || '')}"></label>
+    <button type="button" class="btn chico" data-accion="g-seg-buscar">${ic('search', 's14')}Buscar</button>
+    <button type="button" class="btn chico fantasma" data-accion="g-seg-recargar">${ic('refresh', 's14')}Actualizar</button></div>`;
+  const L = d.jugadores || [], baneo = d.baneo_en;
+  const filas = !L.length ? vacio('Nadie acá', (s.vista || 'abierto') === 'abierto' ? 'No hay nada por decidir: todo lo detectado ya fue visto.' : 'Pruebe con otro filtro.')
+    : `<ul class="g-seg-jug">${L.map((f, i) => {
+      const quien = f.uid != null ? `<a href="${urlPj(J, f.uid)}">${esc(f.nick || '#' + f.uid)}</a>` : `<b>${esc(f.nick || '—')}</b>`;
+      const est = ESTADO_FILA[f.estado] || ESTADO_FILA.abierto;
+      const ok = EV_ID.test(String(f.evento || ''));
+      const faltas = f.faltas == null ? '' : `<span class="tenue">${Number(f.faltas) ? `lleva ${miles(f.faltas)} ${Number(f.faltas) === 1 ? 'falta' : 'faltas'}` : 'sin faltas'}</span>`;
+      const firma = f.firma ? ` <span class="tenue">· ${firmaTxt(f.firma)}</span>` : '';
+      const det = [f.descripcion ? esc(f.descripcion) : '', `${fechaTxt(f.ultimo || f.cuando)}${Number(f.veces) > 1 ? ` · ${miles(f.veces)} veces` : ''}`,
+        f.otras && f.otras.length ? `también: ${f.otras.map(esc).join(', ').toLowerCase()}` : '',
+        f.estado === 'abierto' && f.faltas != null ? proximaFalta(f.faltas, baneo) : '',
+        f.estado !== 'abierto' && (f.revisado_por || f.nota) ? `${f.revisado_por ? `por ${esc(f.revisado_por)}` : ''}${f.nota ? ` · «${esc(f.nota)}»` : ''}` : ''].filter(Boolean).join(' · ');
+      const acc = !ok ? '' : f.estado === 'abierto'
+        ? `${gBtn(J, 'seguridad/sancionar', { acc: 'g-seg-sancionar', icono: 'gavel', txt: 'Sancionar', datos: `data-i="${i}"`, cls: 'btn chico peligro' })}
+           ${gBtn(J, 'seguridad', { acc: 'g-seg-ignorar', icono: 'check', txt: 'Ignorar', datos: `data-i="${i}"`, cls: 'btn chico fantasma' })}
+           ${f.firma != null && f.firma !== '' ? gBtn(J, 'seguridad/permitir', { acc: 'g-seg-permitir-j', icono: 'shieldok', txt: 'Permitir', datos: `data-i="${i}"`, cls: 'btn chico fantasma' }) : ''}`
+        : f.deshacer ? `<button type="button" class="btn chico g-desh" data-accion="g-seg-deshacer" data-h="${Number(f.deshacer)}">${ic('history', 's14')}Deshacer</button>` : '';
+      return `<li><div class="g-seg-jug-txt"><div class="g-seg-ev-cab">${quien}${f.estado !== 'abierto' ? `<span class="chip ${est[1]}">${est[0]}</span>` : ''}${f.no_cobra ? '<span class="chip oro">no cobra</span>' : ''}${faltas}</div>
+          <p class="g-seg-falta"><b>${esc(f.que || f.regla)}</b>${firma}</p>${det ? `<p class="tenue">${det}</p>` : ''}</div>
+        ${acc ? `<div class="accs">${acc}</div>` : ''}</li>`;
+    }).join('')}</ul>`;
+  return `<section class="caja" aria-labelledby="gSegJug"><div class="caja-cab"><h3 id="gSegJug">${ic('users', 's16')}Jugadores detectados</h3><span class="sub">uno por fila, con su falta · lo más grave primero${Number(d.total) > L.length ? ` · ${miles(L.length)} de ${miles(d.total)}` : ''}</span></div>
+    ${filtros}${filas}
+    <p class="tenue g-nota">${ic('info', 's14')}<span><b>Sancionar</b> suma una falta (o advierte, suspende, banea). <b>Ignorar</b> = fue un error: vuelve a cobrar y no suma nada. <b>Permitir</b> = eso que usa queda bien para todos. Todo se puede deshacer.</span></p></section>`;
+}
+function bloquePermitidos(J) {
+  const s = J.g.seg, p = s.perm;
+  if (!p || !p.disponible) return '';
+  const puedeP = puedeG(J, 'seguridad/permitir');
+  const filas = !p.permitidos.length ? `<p class="tenue">Nada permitido todavía. «Permitir» en un jugador lo manda acá.</p>`
+    : `<ul class="g-seg-perm-l">${p.permitidos.map((x, i) => `<li><div><p><b>${esc(x.que || x.regla)}</b> · ${firmaTxt(x.firma)}</p>
+        <p class="tenue">${x.por ? `por ${esc(x.por)} · ` : ''}${fechaTxt(x.cuando)}${x.nota ? ` · «${esc(x.nota)}»` : ''}</p></div>
+        <div class="accs">${puedeP && p.nota_editable ? `<button type="button" class="btn chico fantasma" data-accion="g-seg-nota" data-i="${i}">${ic('msg', 's14')}Nota</button>` : ''}
+          ${puedeP ? `<button type="button" class="btn chico fantasma" data-accion="g-seg-quitar" data-regla="${esc(x.regla)}" data-firma="${esc(x.firma || '')}">${ic('x', 's14')}Quitar</button>` : ''}</div></li>`).join('')}</ul>`;
+  return `<section class="caja" aria-labelledby="gSegPerm"><div class="caja-cab"><h3 id="gSegPerm">${ic('shieldok', 's16')}Permitidos</h3><span class="sub">lo que se puede usar sin castigo, para todos</span></div>${filas}</section>`;
+}
+function bloqueHistorial(J) {
+  const h = J.g.seg.hist;
+  if (!h) return '';
+  const admin = puedeG(J, 'seguridad/castigos');
+  const filas = !h.length ? '<p class="tenue">Todavía no se hizo nada desde acá.</p>'
+    : `<ul class="g-seg-hist">${h.slice(0, 15).map(x => `<li><span class="tenue">${fechaEpoch(x.cuando)}</span><span><span class="${x.deshecho_cuando ? 'g-deshecho' : ''}">${esc(x.por || '')} · ${esc(x.que)}</span>${x.deshecho_cuando ? ` <span class="tenue">(deshecho por ${esc(x.deshecho_por || '')})</span>` : ''}</span>
+        ${x.puede_deshacer ? (x.solo_admin && !admin ? `<button type="button" class="btn chico g-sin" disabled title="Sólo ADMIN">${ic('lock', 's14')}Deshacer</button>`
+          : `<button type="button" class="btn chico g-desh" data-accion="g-seg-deshacer" data-h="${Number(x.id)}">${ic('history', 's14')}Deshacer</button>`) : ''}</li>`).join('')}</ul>`;
+  return `<section class="caja" aria-labelledby="gSegHist"><div class="caja-cab"><h3 id="gSegHist">${ic('history', 's16')}Lo que se hizo</h3><span class="sub">cada cambio, con quién y cuándo · se deshace de lo último a lo primero</span></div>${filas}</section>`;
+}
+function bloqueEventos(J) {
+  const s = J.g.seg, rh = ((s.r && s.r.eventos_hoy) || {}).riesgo || {}, h = (s.r && s.r.eventos_hoy) || {};
   const boton = (acc, k, v, t) => `<button type="button" class="chipb" data-accion="${acc}" data-k="${k}" aria-pressed="${v === k}">${t}</button>`;
   const filtros = `<div class="g-seg-filtros">
     <div class="chips" role="group" aria-label="Estado">${boton('g-seg-estado', 'nuevo', s.estado, 'Sin revisar')}${boton('g-seg-estado', 'permitido', s.estado, 'Permitidos')}${boton('g-seg-estado', '', s.estado, 'Todos')}</div>
     <div class="chips" role="group" aria-label="Riesgo">${boton('g-seg-riesgo', '', s.riesgo, 'Cualquier riesgo')}${boton('g-seg-riesgo', 'medio', s.riesgo, 'Medio o más')}${boton('g-seg-riesgo', 'alto', s.riesgo, 'Alto o más')}</div>
-    <label class="campo g-seg-q"><span class="sr">Jugador</span><input id="gSegQ" maxlength="60" autocomplete="off" placeholder="Apodo o usn" value="${esc(s.jugador)}"></label>
+    ${s.jug ? '' : `<label class="campo g-seg-q"><span class="sr">Jugador</span><input id="gSegQ" maxlength="60" autocomplete="off" placeholder="Apodo o usn" value="${esc(s.jugador || '')}"></label>
     <button type="button" class="btn chico" data-accion="g-seg-buscar">${ic('search', 's14')}Buscar</button>
-    <button type="button" class="btn chico fantasma" data-accion="g-seg-recargar">${ic('refresh', 's14')}Actualizar</button></div>`;
+    <button type="button" class="btn chico fantasma" data-accion="g-seg-recargar">${ic('refresh', 's14')}Actualizar</button>`}</div>`;
   const evs = s.ev;
-  const puedePerm = puedeG(J, 'seguridad/permitir');
-  const listaPerm = s.estado !== 'permitido' || !s.perm ? ''
-    : !s.perm.disponible ? `<p class="tenue g-nota">${ic('info', 's14')} Este servidor todavía no sabe permitir.</p>`
-    : `<div class="g-seg-perm"><span class="lab">Lo permitido para todos</span>${!s.perm.permitidos.length ? '<p class="tenue">Nada permitido todavía.</p>'
-      : `<ul class="g-seg-lista">${s.perm.permitidos.map(x => `<li><span>${queEv(x)}</span><small>${x.por ? `por ${esc(x.por)} · ` : ''}${fechaTxt(x.cuando)}${x.nota ? ` · «${esc(x.nota)}»` : ''}</small>
-          ${puedePerm ? `<button type="button" class="btn chico fantasma" data-accion="g-seg-quitar" data-regla="${esc(x.regla)}" data-firma="${esc(x.firma || '')}">${ic('x', 's14')}Quitar permiso</button>` : ''}</li>`).join('')}</ul>`}</div>`;
   const filasEv = !evs ? vacio('No se pudieron leer los eventos', s.everr || '')
     : !evs.length ? vacio('No hay eventos con ese filtro', s.estado === 'nuevo' ? 'Todo lo que detectó el antitrampa ya fue revisado.'
-      : s.estado === 'permitido' ? 'Nada fue permitido todavía: la pastilla «Permitido» de un evento lo manda acá.' : 'Pruebe con otro filtro.')
+      : s.estado === 'permitido' ? 'Nada fue permitido todavía.' : 'Pruebe con otro filtro.')
     : `<ul class="g-seg-ev">${evs.map(e => {
       const r = RIESGO_EV[e.riesgo] || [esc(e.riesgo), ''];
       const quien = e.uid != null ? `<a href="${urlPj(J, e.uid)}">${esc(e.nick || '#' + e.uid)}</a>` : esc(e.nick || (e.usn != null ? 'usn ' + e.usn : '—'));
@@ -1771,9 +1865,18 @@ function cuerpoSeguridad(J) {
           ${gBtn(J, 'seguridad', { acc: 'g-seg-ev', icono: 'check', txt: 'Falso positivo', datos: `data-k="descartar" data-ev="${esc(e.evento)}"`, cls: 'btn chico fantasma' })}
           ${'firma' in e ? gBtn(J, 'seguridad/permitir', { acc: 'g-seg-permitir', icono: 'shieldok', txt: 'Permitido', datos: `data-ev="${esc(e.evento)}"`, cls: 'btn chico fantasma' }) : ''}</div>` : ''}</li>`;
     }).join('')}</ul>`;
-  return `<div class="g-seg">${inter}${maq}${hoy}</div>
-    <section class="caja" aria-labelledby="gSegEv"><div class="caja-cab"><h3 id="gSegEv">${ic('eye', 's16')}Eventos del antitrampa</h3><span class="sub">el más nuevo primero · revisar no sanciona a nadie</span></div>
-      ${filtros}${listaPerm}${filasEv}</section>`;
+  const sub = `${miles(h.total)} ${Number(h.total) === 1 ? 'evento' : 'eventos'} hoy · ${miles(h.cuentas)} ${Number(h.cuentas) === 1 ? 'cuenta' : 'cuentas'}`;
+  const chips = `<div class="chips">${Object.keys(RIESGO_EV).filter(k => rh[k]).map(k => `<span class="chip ${RIESGO_EV[k][1]}">${RIESGO_EV[k][0]} <b>${miles(rh[k])}</b></span>`).join('') || '<span class="tenue">Nada hoy.</span>'}</div>`;
+  const cuerpo = `${chips}${filtros}${filasEv}`;
+  // con el rediseño, los eventos uno por uno quedan plegados (el detalle a pedido); sin él, a la vista como antes
+  return s.jug ? `<details class="caja g-seg-detalle"${s.evAbierto ? ' open' : ''}><summary><b>${ic('eye', 's16')}Los eventos uno por uno</b> <span class="tenue">${sub} · el detalle técnico</span></summary>${cuerpo}</details>`
+    : `<section class="caja" aria-labelledby="gSegEv"><div class="caja-cab"><h3 id="gSegEv">${ic('eye', 's16')}Eventos del antitrampa</h3><span class="sub">${sub} · el más nuevo primero · revisar no sanciona a nadie</span></div>${cuerpo}</section>`;
+}
+function cuerpoSeguridad(J) {
+  const G = J.g, s = G.seg;
+  if (!s || !s.t) return `<div class="caja g-cargando"><span class="esq" style="height:120px"></span><span class="esq" style="height:240px"></span><span class="tenue">Cargando la seguridad…</span></div>`;
+  if (!s.r) return `<section class="caja">${vacio('No se pudo leer la seguridad del juego', s.err || 'Pruebe en un rato.')}</section>`;
+  return `<div class="g-seg-col">${bloqueCastigos(J)}${bloqueJugadores(J)}${bloquePermitidos(J)}${bloqueHistorial(J)}${bloqueEventos(J)}</div>`;
 }
 /* ══════════════ ★ 27-nov · CUPONES DE ROPA (R2Beat 2013) — Eñeños: «la sección de cupones del panel viejo era muy
    confusa: escribir nombre o código del ítem, el ítem seleccionado, cuántos cupones y cuántos usos tendrá cada uno;
@@ -2045,22 +2148,130 @@ function cerrarGmNpc(J, usn) {
 function permitirEvento(J, ev) {
   if (!puedeG(J, 'seguridad/permitir') || !EV_ID.test(String(ev || ''))) return;
   const e = ((J.g.seg && J.g.seg.ev) || []).find(x => x.evento === ev); if (!e) return;
-  confirmar({ titulo: '¿Permitirlo para todos?', icono: 'shieldok', peligro: false, ok: 'Permitir',
-    txt: `${queEv(e)}<br>Deja de vigilarse en <b>todas</b> las cuentas: lo abierto pasa a «Permitidos» y lo que se detecte después entra ahí, sin retener premios ni sumar falta. Se puede quitar el permiso.`,
-    extra: '<span class="lab">Nota (opcional, queda en la auditoría)</span><label class="campo"><span class="sr">Nota</span><input id="mdExtra" maxlength="300" autocomplete="off" placeholder="p. ej. es el ReShade de…"></label>',
-    alAceptar: async nota => {
-      const r = await gPost(J, `seguridad/permitir/${ev}`, { nota: String(nota || '').trim() });
-      toast(r.ok ? { t: 'Permitido', sub: esc((r.d && r.d.mensaje) || '') } : { t: 'No se pudo', sub: errTxt(r), tipo: 'err' });
-      cargarSeguridad(J);
-    } });
+  permitirModal(J, ev, e);
+}
+/* ★ 29-nov · permitir desde la fila de un jugador. Si lo detectado es una DIRECCIÓN de memoria, se elige: sólo esa
+   dirección (lo más seguro) o toda su zona de 4 KB (Eñeños: «¿podríamos permitir por sección de memoria?») */
+function permitirJug(J, i) {
+  const f = ((J.g.seg.jug || {}).jugadores || [])[Number(i)];
+  if (!f || !puedeG(J, 'seguridad/permitir') || !EV_ID.test(String(f.evento || ''))) return;
+  permitirModal(J, f.evento, f);
+}
+function permitirModal(J, ev, e) {
+  const zona = ZONA_RE.test(String(e.zona || '')) ? e.zona : null;
+  const elegir = zona ? `<span class="lab">¿Qué se permite?</span><div class="chips" role="group" aria-label="Qué se permite">
+      <button type="button" class="chipb" data-pz="0" aria-pressed="true">Sólo esta dirección (${esc(e.firma)})</button>
+      <button type="button" class="chipb" data-pz="1" aria-pressed="false">Toda la zona</button></div>
+      <p class="tenue g-nota" id="pzTxt">Lo más seguro: si cambia exactamente lo mismo, ya no avisa.</p>` : '';
+  const pn = abrirCapa(`<div class="modal" role="dialog" aria-modal="true" aria-labelledby="pmTit">
+    <div class="modal-cab"><span class="ic" style="background:rgba(81,216,229,.12);color:var(--cyan)">${ic('shieldok', 's20')}</span><div><h2 id="pmTit">¿Permitirlo para todos?</h2>
+      <p>${queEv(e)}<br>Deja de vigilarse en <b>todas</b> las cuentas: lo abierto pasa a «Permitidos» y lo que se detecte después entra ahí, sin castigo. Se puede deshacer.</p></div></div>
+    <div class="modal-cuerpo" style="display:flex;flex-direction:column;gap:10px">${elegir}
+      <span class="lab">Nota (opcional: por qué se permite)</span><label class="campo"><span class="sr">Nota</span><input id="pmNota" maxlength="300" autocomplete="off" placeholder="p. ej. es el ReShade de…"></label></div>
+    <div class="modal-pie"><button type="button" class="btn" data-accion="cerrar-capa">Cancelar</button><button type="button" class="btn prim" id="pmOk">Permitir</button></div></div>`);
+  let porZona = false;
+  $$('[data-pz]', pn).forEach(b => b.addEventListener('click', () => {
+    porZona = b.dataset.pz === '1';
+    $$('[data-pz]', pn).forEach(x => x.setAttribute('aria-pressed', x === b));
+    $('#pzTxt', pn).innerHTML = porZona ? `Toda la ${firmaTxt(zona)}: cualquier cambio en esos 4 KB deja de avisar. ⚠ Una trampa en esa misma zona tampoco avisaría.`
+      : 'Lo más seguro: si cambia exactamente lo mismo, ya no avisa.';
+  }));
+  $('#pmOk', pn).addEventListener('click', async () => {
+    const nota = String($('#pmNota', pn).value || '').trim();
+    cerrarCapa();
+    const r = await gPost(J, `seguridad/permitir/${ev}`, porZona ? { nota, zona: true } : { nota });
+    toast(r.ok ? { t: 'Permitido para todos', sub: 'Se puede deshacer en «Lo que se hizo».' } : { t: 'No se pudo', sub: errTxt(r), tipo: 'err' });
+    cargarSeguridad(J);
+  });
 }
 function quitarPermiso(J, regla, firma) {
   if (!puedeG(J, 'seguridad/permitir') || !/^[a-z0-9_]{1,60}$/.test(String(regla || ''))) return;
+  const x = (((J.g.seg || {}).perm || {}).permitidos || []).find(p => p.regla === regla && (p.firma || '') === (firma || '')) || { regla, firma };
   confirmar({ titulo: '¿Quitar el permiso?', icono: 'shield', ok: 'Quitar permiso',
-    txt: `${queEv({ regla, firma })}<br>Lo próximo que se detecte vuelve a «Sin revisar». Lo ya anotado queda como está.`,
+    txt: `${queEv(x)}<br>Lo próximo que se detecte vuelve a «Por decidir». Lo ya anotado queda como está. Se puede deshacer.`,
     alAceptar: async () => {
       const r = await gPost(J, 'seguridad/permitido/quitar', { regla, firma: firma || '' });
-      toast(r.ok ? { t: 'Permiso quitado', sub: esc((r.d && r.d.mensaje) || '') } : { t: 'No se pudo', sub: errTxt(r), tipo: 'err' });
+      toast(r.ok ? { t: 'Permiso quitado', sub: 'Se puede deshacer en «Lo que se hizo».' } : { t: 'No se pudo', sub: errTxt(r), tipo: 'err' });
+      cargarSeguridad(J);
+    } });
+}
+/* ★ 29-nov · la NOTA de algo permitido (editable, sólo ADMIN) */
+function notaPermitido(J, i) {
+  const x = (((J.g.seg || {}).perm || {}).permitidos || [])[Number(i)];
+  if (!x || !puedeG(J, 'seguridad/permitir')) return;
+  confirmar({ titulo: 'La nota de lo permitido', icono: 'msg', peligro: false, ok: 'Guardar', txt: queEv(x),
+    extra: `<span class="lab">Nota (por qué se permite)</span><label class="campo"><span class="sr">Nota</span><input id="mdExtra" maxlength="300" autocomplete="off" value="${esc(x.nota || '')}"></label>`,
+    alAceptar: async nota => {
+      const r = await gPost(J, 'seguridad/permitido/nota', { regla: x.regla, firma: x.firma || '', nota: String(nota || '').trim() });
+      toast(r.ok ? { t: 'Nota guardada' } : { t: 'No se pudo', sub: errTxt(r), tipo: 'err' });
+      cargarSeguridad(J);
+    } });
+}
+/* ★ 29-nov · los CASTIGOS: un switch, al instante. Apagar TODOS pide confirmar (todos vuelven a cobrar) */
+function castigoSeg(J, k) {
+  const c = (J.g.seg && J.g.seg.r && J.g.seg.r.castigos) || {};
+  if (!puedeG(J, 'seguridad/castigos') || !c.disponible) return;
+  const mandar = async (cuerpo, t) => {
+    const r = await gPost(J, 'seguridad/castigos', cuerpo);
+    toast(r.ok ? { t: esc((r.d && r.d.mensaje) || t), sub: 'Ya vale en el juego. Se puede deshacer en «Lo que se hizo».' } : { t: 'No se pudo', sub: errTxt(r), tipo: 'err' });
+    cargarSeguridad(J);
+  };
+  if (k === 'todos') {
+    if (!c.todos) return mandar({ todos: true }, 'Castigos prendidos');
+    const nc = Number(J.g.seg.r.no_cobran || 0);
+    return confirmar({ titulo: '¿Apagar todos los castigos?', icono: 'coins', peligro: false, ok: 'Sí, sólo anotar',
+      txt: `Desde su próxima carrera <b>cobran todos</b>${nc ? ` (vuelven a cobrar los ${miles(nc)} que hoy no cobran)` : ''} y nadie suma faltas. Se sigue anotando todo y se puede deshacer.`,
+      alAceptar: () => mandar({ todos: false }, 'Castigos apagados') });
+  }
+  if (k === 'silencioso') return mandar({ silencioso: !c.silencioso }, 'Listo');
+  const g = (c.grupos || []).find(x => x.k === k); if (!g) return;
+  mandar({ grupo: k, on: !g.on }, 'Listo');
+}
+/* ★ 29-nov · SANCIONAR (sólo ADMIN): sumar una falta de la escalera, o advertir, suspender o banear */
+function sancionarJug(J, i) {
+  const f = ((J.g.seg.jug || {}).jugadores || [])[Number(i)];
+  if (!f || !puedeG(J, 'seguridad/sancionar') || !EV_ID.test(String(f.evento || ''))) return;
+  const baneo = (J.g.seg.jug || {}).baneo_en;
+  const ops = [['falta', 'Sumar una falta', f.faltas != null ? proximaFalta(f.faltas, baneo) : 'la escalera: 1.ª fuera, 2.ª advertencia, después baneo'],
+    ['advertir', 'Sólo advertirle', 'le llega un aviso si está conectado; no suma falta'],
+    ['suspender', 'Suspender 24 h', 'no puede entrar por un día'],
+    ['banear', 'Banear la cuenta', 'para siempre (se puede deshacer)']];
+  const pn = abrirCapa(`<div class="modal" role="dialog" aria-modal="true" aria-labelledby="snTit">
+    <div class="modal-cab"><span class="ic">${ic('gavel', 's20')}</span><div><h2 id="snTit">Sancionar a ${esc(f.nick || f.login || '#' + f.uid)}</h2><p><b>${esc(f.que || f.regla)}</b>${f.descripcion ? `<br><span class="tenue">${esc(f.descripcion)}</span>` : ''}</p></div></div>
+    <div class="modal-cuerpo"><div class="g-sn-ops" role="radiogroup" aria-label="Qué sanción">${ops.map(([k, t, d], n) => `<button type="button" class="g-sn-op" role="radio" data-sn="${k}" aria-checked="${n === 0}"><b>${t}</b><small>${d}</small></button>`).join('')}</div>
+      <p class="tenue g-nota">Todo lo abierto de esta cuenta pasa a «Sancionados». Se puede deshacer.</p></div>
+    <div class="modal-pie"><button type="button" class="btn" data-accion="cerrar-capa">Cancelar</button><button type="button" class="btn peligro lleno" id="snOk">Sancionar</button></div></div>`);
+  let k = 'falta';
+  $$('[data-sn]', pn).forEach(b => b.addEventListener('click', () => { k = b.dataset.sn; $$('[data-sn]', pn).forEach(x => x.setAttribute('aria-checked', x === b)); }));
+  $('#snOk', pn).addEventListener('click', async () => {
+    cerrarCapa();
+    const r = await gPost(J, `seguridad/jugador/${f.evento}/sancionar`, k === 'suspender' ? { accion: k, horas: 24 } : { accion: k });
+    toast(r.ok ? { t: esc((r.d && r.d.mensaje) || 'Sancionado'), sub: 'Se puede deshacer en «Lo que se hizo».' } : { t: 'No se pudo', sub: errTxt(r), tipo: 'err' });
+    cargarSeguridad(J);
+  });
+}
+/* ★ 29-nov · IGNORAR (con «seguridad»): fue un error — lo abierto de la cuenta, descartado; vuelve a cobrar */
+function ignorarJug(J, i) {
+  const f = ((J.g.seg.jug || {}).jugadores || [])[Number(i)];
+  if (!f || !puedeG(J, 'seguridad') || !EV_ID.test(String(f.evento || ''))) return;
+  confirmar({ titulo: `¿Ignorar a ${esc(f.nick || '#' + f.uid)}?`, icono: 'check', peligro: false, ok: 'Ignorar',
+    txt: `<b>${esc(f.que || f.regla)}</b><br>Fue un error: todo lo abierto de esta cuenta queda descartado, no suma falta y vuelve a cobrar desde su próxima carrera. Se puede deshacer.`,
+    extra: '<span class="lab">Nota (opcional)</span><label class="campo"><span class="sr">Nota</span><input id="mdExtra" maxlength="300" autocomplete="off"></label>',
+    alAceptar: async nota => {
+      const r = await gPost(J, `seguridad/jugador/${f.evento}/ignorar`, { nota: String(nota || '').trim() });
+      toast(r.ok ? { t: esc((r.d && r.d.mensaje) || 'Ignorado'), sub: 'Se puede deshacer en «Lo que se hizo».' } : { t: 'No se pudo', sub: errTxt(r), tipo: 'err' });
+      cargarSeguridad(J);
+    } });
+}
+/* ★ 29-nov · DESHACER: cualquier cosa vuelve a como estaba (lo de un ADMIN, sólo un ADMIN; lo último primero) */
+function deshacerSeg(J, h) {
+  const n = Number(h); if (!Number.isInteger(n) || n <= 0 || !puedeG(J, 'seguridad')) return;
+  const x = ((J.g.seg && J.g.seg.hist) || []).find(y => Number(y.id) === n);
+  confirmar({ titulo: '¿Deshacer?', icono: 'history', peligro: false, ok: 'Deshacer',
+    txt: x ? `«${esc(x.que)}» vuelve atrás: todo queda como estaba antes.` : 'Vuelve atrás lo último que se hizo con este jugador.',
+    alAceptar: async () => {
+      const r = await gPost(J, `seguridad/deshacer/${n}`, {});
+      toast(r.ok ? { t: esc((r.d && r.d.mensaje) || 'Deshecho') } : { t: 'No se pudo', sub: errTxt(r), tipo: 'err' });
       cargarSeguridad(J);
     } });
 }
@@ -3180,6 +3391,13 @@ function accionG(a) {
     case 'g-seg-permitir': permitirEvento(J, a.dataset.ev); break;                               // ★ 28-nov: permitido
     case 'g-seg-quitar': quitarPermiso(J, a.dataset.regla, a.dataset.firma); break;
     case 'g-seg-ajustes': formAjustesSeg(J); break;
+    case 'g-seg-vista': J.g.seg.vista = a.dataset.k; cargarSeguridad(J); break;                // ★ 29-nov: el rediseño
+    case 'g-seg-castigo': castigoSeg(J, a.dataset.k); break;
+    case 'g-seg-sancionar': sancionarJug(J, a.dataset.i); break;
+    case 'g-seg-ignorar': ignorarJug(J, a.dataset.i); break;
+    case 'g-seg-permitir-j': permitirJug(J, a.dataset.i); break;
+    case 'g-seg-nota': notaPermitido(J, a.dataset.i); break;
+    case 'g-seg-deshacer': deshacerSeg(J, a.dataset.h); break;
     case 'g-cup-otra': J.g.cup.elegido = null; J.g.cup.hecho = null; pintarCupones(J, '#gCupQ'); break;      // ★ 27-nov: cupones
     case 'g-cup-dias': J.g.cup.dias = Number(a.dataset.k); pintarCupones(J); break;
     case 'g-cup-generar': generarCupones(J); break;

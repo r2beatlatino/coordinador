@@ -947,6 +947,33 @@ def antitrampa_interna(datos, ficha_dada, ahora=None):
     return 200, {"ok": True, "faltas": faltas, "escalon": escalon, "baneada": baneada}
 
 
+def antitrampa_faltas_de(uid, juego):
+    """★ 29-nov: cuántas faltas del antitrampa lleva la cuenta en ese juego (Seguridad del Coordinador)."""
+    r = _propia().execute("SELECT faltas FROM antitrampa_faltas WHERE uid = ? AND juego = ?", (int(uid), juego)).fetchone()
+    return int(r["faltas"] or 0) if r else 0
+
+
+def antitrampa_deshacer(uid, juego, desbanear=False, quien="coordinador", ahora=None):
+    """★ 29-nov · el «Deshacer» de una sanción del antitrampa (Seguridad del Coordinador; Eñeños: «todo puede ir o
+    volver a un estado pasado»). Una falta MENOS (nunca bajo 0) y, con `desbanear`, levanta el baneo que puso el
+    antitrampa (`quien = 'antitrampa'`; uno manual de un ADMIN no se toca). -> {"faltas": n, "desbaneada": bool}"""
+    uid = int(uid)
+    ya = int(time.time() if ahora is None else ahora)
+    with _escribir:
+        c = _propia()
+        c.execute("UPDATE antitrampa_faltas SET faltas = MAX(faltas - 1, 0) WHERE uid = ? AND juego = ?", (uid, juego))
+        r = c.execute("SELECT faltas FROM antitrampa_faltas WHERE uid = ? AND juego = ?", (uid, juego)).fetchone()
+        des = 0
+        if desbanear:
+            des = c.execute("UPDATE baneos SET hasta = ? WHERE uid = ? AND juego = ? AND quien = 'antitrampa' "
+                            "AND (hasta IS NULL OR hasta > ?)", (ya, uid, juego, ya)).rowcount
+        c.commit()
+    faltas = int(r["faltas"] or 0) if r else 0
+    _auditar(quien, "antitrampa · deshacer falta", uid, juego, f"quedan {faltas}" + (" · desbaneada" if des else ""))
+    _log(f"antitrampa uid={uid} juego={juego}: falta deshecha por {quien}, quedan {faltas}{' (desbaneada)' if des else ''}")
+    return {"faltas": faltas, "desbaneada": bool(des)}
+
+
 def usuario_interno(usuario, ficha_dada):
     """GET interno por nombre EXACTO (`Junior` != `junior`) -> `{uid, usuario, estado}` o 404.
     ⛔ Nunca devuelve nada de la contraseña."""
