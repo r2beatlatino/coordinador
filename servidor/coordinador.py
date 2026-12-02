@@ -42,6 +42,7 @@ LAS RUTAS (en el portero, con o sin `/cuentas`; Caddy del dominio del panel les 
     POST /coordinador/api/pagina/importar {juego}       NOVEDADES.json del catálogo → sólo borradores
     POST /coordinador/api/pagina/publicar {juego, version, base}   borrador → versión actual
     POST /coordinador/api/contenido {juego, entorno, clave, valor}   asistencia | ruleta | tira | lanzamiento (admin)
+                                                       ★ 02-dic | ruleta_ropa | ruleta_mayor | lucky_star
     POST /coordinador/api/contenido/previa {juego, entorno, clave, valor, mes?}   validar sin guardar
     POST /coordinador/api/novedades {noticias, base}   el moderador sólo toca las de sus juegos (ver contenido.py)
     GET  /coordinador/api/gestion/<juego>/<live|test>/<ruta del panel del juego>?…   ★ 20-nov fase C (gestion.py)
