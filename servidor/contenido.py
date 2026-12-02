@@ -27,6 +27,11 @@ QUIÉN PUEDE
 - La fecha de un lanzamiento: sólo ADMIN (abrir un juego antes es decisión de Eñeños).
 ⛔ Todo cambio queda en DOS auditorías: la del Coordinador y la del panel viejo del juego («coordinador:<login>»).
 ⛔ Novedades lleva `base` (la huella de lo que el panel tenía): si otro guardó en el medio, 409 y no se pisa.
+
+★ 02-dic: la ESCALERA DE ROPA (`ruleta_ropa`), los PREMIOS MAYORES (`ruleta_mayor`) y la LUCKY STAR (`lucky_star`).
+  Viajan por la misma `/api/interno/contenido`. Al guardar (y en la previa) se pasan SÓLO los campos que el juego edita
+  (`CAMPOS_PIEZA`): lo que el GET agrega para mirar (nombres, porcentajes) no vuelve. `fuera` del premio mayor va de
+  vuelta tal cual. Un server sin Lucky Star contesta 404 a esa clave: «la Lucky Star no está en este server».
 """
 import hashlib
 import json
@@ -41,13 +46,22 @@ from . import lanzamientos as LZ
 TIMEOUT = 8
 NOVEDADES_FUENTE_DEFECTO = "r2beat2013"
 NOTICIAS_GENERAL = "general"
-CLAVES_JUEGO = ("asistencia", "ruleta", "tira")
+CLAVES_JUEGO = ("asistencia", "ruleta", "tira", "ruleta_ropa", "ruleta_mayor", "lucky_star")
+# ★ 02-dic: lo que el Coordinador manda de cada pieza (el resto lo agrega el GET para mirar, y no vuelve)
+CAMPOS_PIEZA = {
+    "ruleta_ropa": ("item", "sexo", "nombre", "nivel"),
+    "ruleta_mayor": ("item", "nombre", "tipo"),
+    "lucky_star": ("tipo", "valor", "item", "items", "dias", "sexo", "chance"),
+}
+LUCKY_NIVELES = ("bronce", "plata", "oro")
+SIN_LUCKY = "La Lucky Star no está en este server."
 _PERU = timezone(timedelta(hours=-5))
 _lanz_lock = threading.Lock()
 
 
 class SinFuente(Exception):
     """Ese servidor no tiene contenido dinámico (sin fuente, o no contesta). El texto va tal cual al panel."""
+    codigo = None                     # 404: el juego no conoce esa ruta (o esa clave)
 
 
 # ── la red de adentro ─────────────────────────────────────────────────────────────────────────────
@@ -77,7 +91,9 @@ def _http(pase, ruta="", cuerpo=None):
             return r.status, json.loads(r.read(4 << 20).decode("utf-8") or "{}")
     except urllib.error.HTTPError as e:
         if e.code == 404:
-            raise SinFuente("Este servidor todavía no tiene contenido dinámico (su versión no lo trae).") from None
+            err = SinFuente("Este servidor todavía no tiene contenido dinámico (su versión no lo trae).")
+            err.codigo = 404
+            raise err from None
         try:
             return e.code, json.loads(e.read(65536).decode("utf-8") or "{}")
         except ValueError:
@@ -144,10 +160,47 @@ def leer(CO, P, viewer, jid, entorno, ahora):
         else:
             out["servidor"] = {k: d.get(k) for k in ("cambiado", "asistencia", "asistencia_mes", "ruleta",
                                                       "ruleta_resumen", "ruleta_mayor_total", "tira",
-                                                      "tira_texto_max", "tira_total_max")}
+                                                      "tira_texto_max", "tira_total_max",
+                                                      "ruleta_ropa", "ruleta_mayor", "lucky_star")}
     except SinFuente as e:
         out["sin_servidor"] = str(e)
     return 200, out
+
+
+def _piezas(clave, lista, donde):
+    if not isinstance(lista, list):
+        raise ValueError(f"{donde}: una lista.")
+    out = []
+    for i, p in enumerate(lista, 1):
+        if not isinstance(p, dict):
+            raise ValueError(f"{donde} {i}: mal armada.")
+        out.append({k: p[k] for k in CAMPOS_PIEZA[clave] if k in p})
+    return out
+
+
+def limpiar(clave, valor):
+    """-> el valor con SÓLO lo que el juego edita (★ 02-dic). ValueError si la forma no sirve (no viaja nada).
+    Las claves viejas pasan tal cual: las valida el juego."""
+    if clave not in CAMPOS_PIEZA:
+        return valor
+    if not isinstance(valor, dict):
+        raise ValueError(f"{clave}: mal armado.")
+    if clave == "lucky_star":
+        return {n: _piezas(clave, valor.get(n) or [], f"Lucky Star {n}") for n in LUCKY_NIVELES}
+    out = {"piezas": _piezas(clave, valor.get("piezas"), "pieza")}
+    if clave == "ruleta_mayor" and "fuera" in valor:
+        out["fuera"] = valor["fuera"]                        # lo que ya no sale: vuelve tal cual
+    return out
+
+
+def _al_juego(pase, ruta, clave, cuerpo):
+    """POST al juego; un 404 a la Lucky Star es «no está en este server», no «sin contenido»."""
+    try:
+        return _http(pase, ruta, cuerpo)
+    except SinFuente as e:
+        if clave == "lucky_star" and e.codigo == 404:
+            return 404, {"error": SIN_LUCKY, "sin_lucky": True}
+        return 503, {"error": str(e)}
 
 
 def guardar(CO, P, viewer, d, ahora):
@@ -164,9 +217,10 @@ def guardar(CO, P, viewer, d, ahora):
     if not pase:
         return 404, {"error": "Ese juego no tiene ese servidor."}
     try:
-        cod, r = _http(pase, "", {"clave": clave, "valor": d.get("valor"), "quien": _quien(P, viewer)})
-    except SinFuente as e:
-        return 503, {"error": str(e)}
+        valor = limpiar(clave, d.get("valor"))
+    except ValueError as e:
+        return 400, {"error": str(e)}
+    cod, r = _al_juego(pase, "", clave, {"clave": clave, "valor": valor, "quien": _quien(P, viewer)})
     if cod == 200:
         P._auditar(viewer, f"contenido · {clave}", None, pase, "guardado desde el Coordinador")
     return cod, r
@@ -179,10 +233,12 @@ def previa(CO, P, viewer, d):
     pase = _pase(CO, P, jid, entorno)
     if not pase:
         return 404, {"error": "Ese juego no tiene ese servidor."}
+    clave = d.get("clave")
     try:
-        return _http(pase, "/previa", {"clave": d.get("clave"), "valor": d.get("valor"), "mes": d.get("mes")})
-    except SinFuente as e:
-        return 503, {"error": str(e)}
+        valor = limpiar(clave, d.get("valor"))
+    except ValueError as e:
+        return 400, {"error": str(e)}
+    return _al_juego(pase, "/previa", clave, {"clave": clave, "valor": valor, "mes": d.get("mes")})
 
 
 def items(CO, P, viewer, jid, entorno, q):

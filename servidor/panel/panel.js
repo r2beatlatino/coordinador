@@ -758,12 +758,16 @@ const premioCorto = p => (!p ? '' : p.rcoin != null ? corto(p.rcoin) : p.dias !=
 /* ══════════════ el estado de la página del juego ══════════════ */
 function nuevoJc(d, jid, env) {
   const J = { jid, env, d, tab: null, borr: {}, orig: {}, err: {}, nombres: {}, filas: {}, mes: null, mesVer: null, dia: null, alcance: null,
-              modoRueda: 'gorila', seq: 0, publicando: false };
+              modoRueda: 'gorila', seq: 0, publicando: false, rrSexo: 1, rrPegar: '', rrPegarInf: '', seqK: {} };
   const s = d.servidor;
   if (s) {
     ponerAsis(J, s.asistencia, s.asistencia_mes);
     J.borr.ruleta = clon(s.ruleta || {});
     ponerTira(J, s.tira);
+    /* ★ 02-dic: sólo si el server las trae (uno viejo no las manda: la sección no aparece) */
+    if (s.ruleta_ropa) J.borr.ruleta_ropa = ponerRopa(J, s.ruleta_ropa);
+    if (s.ruleta_mayor) J.borr.ruleta_mayor = ponerMayor(J, s.ruleta_mayor);
+    if (s.lucky_star) J.borr.lucky_star = ponerLucky(J, s.lucky_star);
   }
   if (d.lanzamiento) J.borr.lanzamiento = { desde_peru: d.lanzamiento.desde_peru, etiqueta: d.lanzamiento.etiqueta || '' };
   Object.keys(J.borr).forEach(k => { J.orig[k] = ser(J.borr[k]); });
@@ -789,7 +793,7 @@ function nombresDe(J, mes) {
   if (!mes) return;
   mes.dias.forEach(x => [...(x.premios || []), ...(x.si_no || [])].forEach(p => { if (p.item != null && p.nombre) J.nombres[p.item] = p.nombre; }));
 }
-const tabsC = J => [...(J.d.pagina_local ? ['pagina'] : []), ...(J.d.servidor ? ['asistencia', 'ruleta', 'tira'] : []), ...(J.d.lanzamiento ? ['lanzamiento'] : [])];
+const tabsC = J => [...(J.d.pagina_local ? ['pagina'] : []), ...(J.d.servidor ? ['asistencia', 'ruleta', 'lucky_star', 'tira'] : []), ...(J.d.lanzamiento ? ['lanzamiento'] : [])];
 const tabsJc = J => [...(J.g && J.g.ok ? ['resumen', 'personas', ...(tieneSeg(J) ? ['seguridad'] : []), ...(tieneCup(J) ? ['cupones'] : []), ...(tieneGmn(J) ? ['gmnpc'] : [])] : []), ...(J.t ? ['torneos'] : []), ...tabsC(J)];      // ★ fase C: la gestión, primero (★ y los torneos)
 const puedeJc = (J, k) => (k === 'resumen' || k === 'personas' || k === 'seguridad' || k === 'cupones' || k === 'gmnpc' ? false : k === 'lanzamiento' ? !!J.d.es_admin : !!J.d.puede_editar);
 const suciasJc = J => Object.keys(J.borr).filter(k => puedeJc(J, k) && ser(J.borr[k]) !== J.orig[k]);
@@ -883,7 +887,7 @@ function pintarAccJ() {
   const J = S.jc, tabs = $('#jcTabs'), acc = $('#jcAcc'); if (!J || !tabs) return;
   const sucias = suciasJc(J);
   $$('[data-accion="jc-pg-importar"], [data-accion="jc-pg-version"]').forEach(b => { b.disabled = !puedeJc(J, 'pagina') || J.publicando || sucias.includes('pagina'); });
-  const boton = k => `<button type="button" role="tab" id="jcTab-${k}" aria-controls="jcCuerpo" aria-selected="${J.tab === k}" tabindex="${J.tab === k ? 0 : -1}" data-accion="jc-tab" data-k="${k}">${ic(JC_TABS[k][1], 's14')}${JC_TABS[k][0]}${sucias.includes(k) ? '<span class="lc-pt" title="Sin publicar"></span><span class="sr"> (sin publicar)</span>' : ''}</button>`;
+  const boton = k => `<button type="button" role="tab" id="jcTab-${k}" aria-controls="jcCuerpo" aria-selected="${J.tab === k}" tabindex="${J.tab === k ? 0 : -1}" data-accion="jc-tab" data-k="${k}">${ic(JC_TABS[k][1], 's14')}${JC_TABS[k][0]}${sucias.some(x => tabDe(x) === k) ? '<span class="lc-pt" title="Sin publicar"></span><span class="sr"> (sin publicar)</span>' : ''}</button>`;
   const tg = tabsJc(J).filter(esG), tc = tabsC(J);
   /* ★ fase C: dos grupos — Gestión | Launcher (el contenido dinámico) */
   tabs.innerHTML = (tg.length ? `<span class="jc-grupo" aria-hidden="true">Gestión</span>${tg.map(boton).join('')}${tc.length ? '<span class="jc-sep" aria-hidden="true"></span><span class="jc-grupo" aria-hidden="true">Launcher</span>' : ''}` : '') + tc.map(boton).join('');
@@ -914,13 +918,13 @@ function pintarCuerpoJ(foco) {
     if (foco) { const f = $(foco); if (f) f.focus(); } else if (J.tab === 'personas' && !J.sel) { const f = $('#gBusq'); if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); } }
     return;
   }
-  const ed = { pagina: edPagina, asistencia: edAsistencia, ruleta: edRuleta, tira: edTira, lanzamiento: edLanz }[J.tab](J);
+  const ed = { pagina: edPagina, asistencia: edAsistencia, ruleta: edRuleta, lucky_star: edLucky, tira: edTira, lanzamiento: edLanz }[J.tab](J);
   c.innerHTML = `<div class="lc-grid" role="tabpanel" aria-labelledby="jcTab-${J.tab}"><div class="lc-ed">${ed}</div>
     <aside class="lc-previa" aria-label="Vista previa"><div class="lc-previa-cab">${ic('eye', 's14')}Así lo ve el jugador <span class="etq-env ${J.env === 'test' ? 'test' : 'live'}">${envTxt(J.env)}</span></div><div id="jcPrevia">${previaJ(J)}</div></aside></div>`;
   if (foco) { const f = $(foco); if (f) f.focus(); }
   tic();
 }
-const previaJ = J => ({ pagina: previaPagina, asistencia: previaAsis, ruleta: previaRuleta, tira: previaTira, lanzamiento: previaLanz }[J.tab](J));
+const previaJ = J => ({ pagina: previaPagina, asistencia: previaAsis, ruleta: previaRuleta, lucky_star: previaLucky, tira: previaTira, lanzamiento: previaLanz }[J.tab](J));
 function pintarPreviaJ() { const J = S.jc, p = $('#jcPrevia'); if (J && p && !esG(J.tab)) { p.innerHTML = previaJ(J); tic(); } }
 function cambioJ() { pintarAccJ(); pintarPreviaJ(); }
 
@@ -1237,7 +1241,7 @@ function edRuleta(J) {
         <div class="jc-cas-cab ${rc ? 'con-rc' : ''}" aria-hidden="true"><span>#</span><span>Premio</span><span>Peso</span><span>Sale</span>${rc ? '<span>Modo Rcoin</span>' : ''}<span></span></div>
         ${filas}
         <div class="jc-casilla mayor ${rc ? 'con-rc' : ''}" role="listitem"><span class="jc-cn">★</span>
-          <div class="jc-cd"><b>Premio mayor</b><small>${Number(s.ruleta_mayor_total) || 0} premios en la lista (auras, monturas…): se cambian en el juego</small></div>
+          <div class="jc-cd"><b>Premio mayor</b><small>${J.borr.ruleta_mayor ? `${J.borr.ruleta_mayor.piezas.length} premios en la lista (auras, monturas…): se cambian abajo, en «Premios mayores»` : `${Number(s.ruleta_mayor_total) || 0} premios en la lista (auras, monturas…): se cambian en el juego`}</small></div>
           <label class="jc-peso"><span class="sr">Peso del premio mayor</span><input type="number" class="lc-in corto" min="0" max="1000" inputmode="numeric" data-jc="ru-mayor-prob" value="${entre(m.prob, 0, 1000)}"${dis(ro)}></label>
           <span class="jc-pct" data-pct="mayor">${pct(m.prob, tot)}</span>${rc ? '<span></span>' : ''}<span class="jc-ord"></span></div>
       </div>
@@ -1253,7 +1257,8 @@ function edRuleta(J) {
         </div>
         <p class="jc-nota">${ic('info', 's14')} La <b>suerte creciente</b> cuenta el Rcoin que cada personaje pagó en la ruleta desde su último premio mayor (las monedas gorila no cuentan). Pasado el primer número, su probabilidad sube hasta que el premio sale seguro.</p>
       </div></section>
-    <div id="ruErr">${errBox(J.err.ruleta)}</div>`;
+    <div id="ruErr">${errBox(J.err.ruleta)}</div>
+    ${edRopa(J)}${edMayor(J)}`;
 }
 function filaCasilla(R, c, i, tot, ro, k) {
   const rc = R.precio_rcoin > 0, n = R.casillas.length;
@@ -1340,6 +1345,389 @@ function errRuleta(R) {
   const m = R.mayor || {};
   if (m.suerte_tope && m.suerte_tope <= m.suerte_desde) return 'Premio mayor: «sale seguro en» tiene que ser más que «la suerte sube desde» (o 0).';
   return null;
+}
+
+/* ══════════════ ★ 02-dic · ESCALERA DE ROPA y PREMIOS MAYORES (en la pestaña Ruleta) y la LUCKY STAR ══════════════
+   Tres claves nuevas del juego (`ruleta_ropa`, `ruleta_mayor`, `lucky_star`), cada una su propia parte del borrador:
+   se publica sola y su error se ve debajo de ella. Lo que el GET agrega para mirar (los nombres y los % de la Lucky
+   Star) no entra al borrador: el % se calcula aquí, en vivo. `fuera` del premio mayor viaja tal cual.
+   Un server sin estas claves no las muestra; sin Lucky Star, su pestaña lo dice. */
+const CLAVES_NUEVAS = ['ruleta_ropa', 'ruleta_mayor', 'lucky_star'];
+const tabDe = k => (k === 'ruleta_ropa' || k === 'ruleta_mayor' ? 'ruleta' : k);
+JC_TABS.ruleta_ropa = ['Escalera de ropa', 'shirt'];
+JC_TABS.ruleta_mayor = ['Premios mayores', 'crown'];
+JC_TABS.lucky_star = ['Lucky Star', 'star'];
+const RR_MAX = 600;
+const RR_NIVELES = [['simple', 'Simple'], ['detallada', 'Detallada']];
+const sexoRr = x => (x === 2 ? 'chica' : 'chico');
+const RM_TIPOS = ['aura', 'montura', 'largada', 'pareja', 'sala'];
+const LK_NIVELES = [['bronce', '🥉', 'Bronce'], ['plata', '🥈', 'Plata'], ['oro', '🥇', 'Oro']];
+const LK_TIPOS = [['rcoin', 'Rcoin'], ['exp', 'EXP'], ['item', 'Prenda'], ['set', 'Set']];
+const LK_SEXOS = [[-1, 'Cualquiera'], [0, 'Chico'], [1, 'Chica']];
+
+function ponerRopa(J, v) {
+  return { piezas: ((v && v.piezas) || []).map(p => {
+    const item = Number(p.item) || 0;
+    if (item && p.nombre) J.nombres[item] = p.nombre;
+    return { item, sexo: Number(p.sexo) === 2 ? 2 : 1, nombre: String(p.nombre || ''), nivel: p.nivel === 'detallada' ? 'detallada' : 'simple' };
+  }) };
+}
+function ponerMayor(J, v) {
+  const M = { piezas: ((v && v.piezas) || []).map(p => {
+    const item = Number(p.item) || 0;
+    if (item && p.nombre && !J.nombres[item]) J.nombres[item] = p.nombre;
+    return { item, nombre: String(p.nombre || ''), tipo: String(p.tipo || '') };
+  }) };
+  if (v && v.fuera !== undefined) M.fuera = clon(v.fuera);
+  return M;
+}
+/* una fila de la Lucky Star con SÓLO lo que se edita (y lo que pide su tipo) */
+function limpioLk(p) {
+  const tipo = LK_TIPOS.some(t => t[0] === p.tipo) ? p.tipo : 'rcoin', f = { tipo };
+  if (tipo === 'rcoin' || tipo === 'exp') f.valor = Math.max(0, Math.round(Number(p.valor) || 0));
+  else if (tipo === 'item') f.item = Number(p.item) || 0;
+  else f.items = (Array.isArray(p.items) ? p.items : []).map(Number).filter(Boolean);
+  f.dias = Math.max(0, Math.round(Number(p.dias) || 0));
+  const sx = Number(p.sexo);
+  f.sexo = sx === 0 || sx === 1 ? sx : -1;
+  f.chance = Math.max(0, Math.round(Number(p.chance) || 0));
+  return f;
+}
+function ponerLucky(J, v) {
+  const L = {};
+  LK_NIVELES.forEach(([n]) => {
+    L[n] = (Array.isArray(v && v[n]) ? v[n] : []).map(p => {
+      if (p.item && p.nombre) J.nombres[Number(p.item)] = p.nombre;
+      if (Array.isArray(p.items) && Array.isArray(p.nombres)) p.items.forEach((it, i) => { if (p.nombres[i]) J.nombres[Number(it)] = p.nombres[i]; });
+      return limpioLk(p);
+    });
+  });
+  return L;
+}
+const tipoMayor = nom => (/montura/i.test(nom) ? 'montura' : /pareja/i.test(nom) ? 'pareja' : /ceremonia|largada/i.test(nom) ? 'largada' : /\bsala\b/i.test(nom) ? 'sala' : 'aura');
+const botonesOrden = (accion, i, arriba, abajo, que) => `<span class="jc-ord">
+    <button type="button" class="btn icono chico fantasma" data-accion="${accion}-mover" data-i="${i}" data-d="-1" aria-label="Subir ${que}" ${arriba ? '' : 'disabled'}>${ic('up', 's14')}</button>
+    <button type="button" class="btn icono chico fantasma" data-accion="${accion}-mover" data-i="${i}" data-d="1" aria-label="Bajar ${que}" ${abajo ? '' : 'disabled'}>${ic('down', 's14')}</button>
+    <button type="button" class="btn icono chico fantasma" data-accion="${accion}-quitar" data-i="${i}" aria-label="Quitar ${que}">${ic('x', 's14')}</button></span>`;
+
+/* ── la escalera de ropa: por sexo (chico 1 · chica 2) y nivel; arriba = se da primero ── */
+function edRopa(J) {
+  const E = J.borr.ruleta_ropa, s = J.d.servidor || {};
+  if (!E) return '';
+  const ro = !J.d.puede_editar, sx = J.rrSexo === 2 ? 2 : 1;
+  const cuenta = x => E.piezas.filter(p => p.sexo === x).length;
+  const lista = n => {
+    const filas = [];
+    E.piezas.forEach((p, i) => { if (p.sexo === sx && p.nivel === n) filas.push([p, i]); });
+    return `<div class="jc-rr-col"><div class="jc-rr-cab"><b>${n === 'detallada' ? 'Detallada' : 'Simple'}</b><span class="muy-tenue">${filas.length} ${filas.length === 1 ? 'prenda' : 'prendas'}</span></div>
+      ${filas.length ? `<ol class="jc-rr-lista">${filas.map(([p, i], k) => filaRopa(p, i, k, filas.length, ro)).join('')}</ol>` : '<p class="tenue jc-rr-vacia">Ninguna prenda en este nivel.</p>'}
+      ${ro ? '' : `<div><button type="button" class="btn chico" data-accion="jc-rr-agregar" data-n="${n}" aria-haspopup="true" aria-expanded="false"${E.piezas.length >= RR_MAX ? ' disabled' : ''}>${ic('plus', 's14')}Agregar prenda</button></div>`}</div>`;
+  };
+  return `<section class="caja" id="rrCaja"><div class="caja-cab"><h3>${ic('shirt', 's16')}Escalera de ropa <span class="muy-tenue" style="font:500 12.5px var(--sans)">${E.piezas.length} de ${RR_MAX}</span></h3><span class="sub">${cambiadoTxt((s.cambiado || {}).ruleta_ropa)}</span></div>
+    <div class="caja-cuerpo lc-form">
+      <p class="jc-nota">${ic('info', 's14')} Una casilla de ropa da la <b>primera</b> prenda de su nivel que el personaje todavía no tiene: el orden importa (arriba = se da primero). A cada personaje sólo le tocan las de su sexo.</p>
+      <div class="seg" role="group" aria-label="Escalera de">${[1, 2].map(x => `<button type="button" data-accion="jc-rr-sexo" data-v="${x}" aria-pressed="${x === sx}">${cap(sexoRr(x))} <small class="muy-tenue">${cuenta(x)}</small></button>`).join('')}</div>
+      <div class="jc-rr-cols">${lista('simple')}${lista('detallada')}</div>
+      ${ro ? '' : `<details class="jc-rr-pegar"${J.rrPegar ? ' open' : ''}><summary>Reemplazar toda la escalera de ${sexoRr(sx)}</summary>
+        <p class="jc-nota">Un código de ítem por línea, en orden. Una línea «simple» o «detallada» cambia el nivel de las que siguen (también vale «300150 d» en la misma línea). Reemplaza <b>sólo</b> las de ${sexoRr(sx)}; llega a los jugadores al publicar.</p>
+        <label><span class="sr">Códigos de la escalera nueva</span><textarea class="area" rows="6" data-jc="rr-pegar" spellcheck="false" placeholder="simple&#10;300101&#10;300102&#10;detallada&#10;300150">${esc(J.rrPegar || '')}</textarea></label>
+        <div class="jc-rr-pegar-acc"><button type="button" class="btn chico prim" data-accion="jc-rr-pegar"${J.rrPegando ? ' disabled' : ''}>${J.rrPegando ? 'Buscando los nombres…' : 'Reemplazar'}</button><span id="rrPegarInf" role="status">${esc(J.rrPegarInf || '')}</span></div>
+      </details>`}
+      <div id="err-ruleta_ropa">${errBox(J.err.ruleta_ropa)}</div>
+    </div></section>`;
+}
+function filaRopa(p, i, k, n, ro) {
+  const nom = p.nombre || nomItem(p.item);
+  return `<li class="jc-rr-fila"><span class="n">${k + 1}</span>${icPremio({ item: p.item, dias: 0 }, 'chico')}<span class="nom" title="${esc(nom)}">${esc(nom)} <small>#${Number(p.item)}</small></span>
+    ${ro ? '' : `<label><span class="sr">Nivel de ${esc(nom)}</span><select class="sel" data-jc="rr-nivel" data-i="${i}">${RR_NIVELES.map(([v, t]) => `<option value="${v}"${p.nivel === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>${botonesOrden('jc-rr', i, k > 0, k < n - 1, esc(nom))}`}</li>`;
+}
+/* «300101», «300150 d», y las líneas «simple» / «detallada» que cambian el nivel de las que siguen */
+function leerPegado(txt) {
+  let nivel = 'simple';
+  const out = [], malas = [];
+  String(txt || '').split(/\r?\n/).forEach((l, n) => {
+    const t = l.trim().toLowerCase();
+    if (!t || t[0] === '#') return;
+    if (/^(simples?|s)\s*:?$/.test(t)) { nivel = 'simple'; return; }
+    if (/^(detalladas?|d)\s*:?$/.test(t)) { nivel = 'detallada'; return; }
+    const m = /^(\d{1,9})(?:[\s,;]+(simples?|detalladas?|s|d))?(?:[\s,;].*)?$/.exec(t);
+    if (!m || !Number(m[1])) { malas.push(n + 1); return; }
+    out.push({ item: Number(m[1]), nivel: m[2] ? (m[2][0] === 'd' ? 'detallada' : 'simple') : nivel });
+  });
+  return { out, malas };
+}
+async function pegarRopa(J) {
+  const E = J.borr.ruleta_ropa; if (!E || J.rrPegando) return;
+  const sx = J.rrSexo === 2 ? 2 : 1, { out, malas } = leerPegado(J.rrPegar);
+  const avisar = t => { J.rrPegarInf = t; const e = $('#rrPegarInf'); if (e) e.textContent = t; };
+  if (malas.length) return avisar(`No entiendo ${malas.length === 1 ? 'la línea' : 'las líneas'} ${malas.slice(0, 8).join(', ')}${malas.length > 8 ? '…' : ''}: cada una lleva un código de ítem.`);
+  if (!out.length) return avisar('Pegue al menos un código de ítem.');
+  const vistos = new Set(), rep = out.filter(x => vistos.has(x.item) || !vistos.add(x.item)).map(x => x.item);
+  if (rep.length) return avisar(`Repetido: ${[...new Set(rep)].slice(0, 8).join(', ')}. Cada prenda va una sola vez.`);
+  const otros = E.piezas.filter(p => p.sexo !== sx);
+  if (otros.length + out.length > RR_MAX) return avisar(`Con las de ${sexoRr(3 - sx)} serían ${otros.length + out.length}: el máximo es ${RR_MAX}.`);
+  /* el nombre de cada código, del catálogo del juego (también confirma que existe) */
+  J.rrPegando = true; pintarCuerpoJ();
+  const faltan = [...vistos].filter(it => !J.nombres[it]), noEsta = [];
+  let idx = 0, fallo = null;
+  const uno = async () => {
+    while (idx < faltan.length && !fallo) {
+      const it = faltan[idx++];
+      const r = await api(`contenido/items?juego=${encodeURIComponent(J.jid)}&entorno=${J.env}&q=${it}`);
+      if (!r.ok) { fallo = errTxt(r); return; }
+      const x = (r.d.items || []).find(y => Number(y.item) === it);
+      if (x) J.nombres[it] = x.nombre; else noEsta.push(it);
+    }
+  };
+  await Promise.all([uno(), uno(), uno(), uno()]);
+  if (S.jc !== J) return;
+  J.rrPegando = false;
+  if (fallo) J.rrPegarInf = `No se pudieron buscar los nombres: ${fallo}`;
+  else if (noEsta.length) J.rrPegarInf = `No están en el catálogo del juego: ${noEsta.slice(0, 8).join(', ')}${noEsta.length > 8 ? '…' : ''}. No se cambió nada.`;
+  else {
+    E.piezas = otros.concat(out.map(x => ({ item: x.item, sexo: sx, nombre: J.nombres[x.item] || '', nivel: x.nivel })));
+    const d = out.filter(x => x.nivel === 'detallada').length;
+    J.rrPegarInf = `Listo: ${out.length} prendas de ${sexoRr(sx)} (${out.length - d} ${out.length - d === 1 ? 'simple' : 'simples'}, ${d} ${d === 1 ? 'detallada' : 'detalladas'}). Falta publicar.`;
+    J.rrPegar = '';
+    programarPreviaClave('ruleta_ropa', 0);
+  }
+  pintarCuerpoJ('[data-accion="jc-rr-pegar"]');
+  cambioJ();
+}
+
+/* ── los premios mayores: la lista en orden (el primero que el personaje no tiene) ── */
+function edMayor(J) {
+  const M = J.borr.ruleta_mayor, s = J.d.servidor || {};
+  if (!M) return '';
+  const ro = !J.d.puede_editar, n = M.piezas.length, nf = M.fuera && typeof M.fuera === 'object' ? Object.keys(M.fuera).length : 0;
+  const tipos = [...new Set([...RM_TIPOS, ...M.piezas.map(p => p.tipo).filter(Boolean)])];
+  return `<section class="caja" id="rmCaja"><div class="caja-cab"><h3>${ic('crown', 's16')}Premios mayores <span class="muy-tenue" style="font:500 12.5px var(--sans)">${n}</span></h3><span class="sub">${cambiadoTxt((s.cambiado || {}).ruleta_mayor)}</span></div>
+    <div class="caja-cuerpo lc-form">
+      <p class="jc-nota">${ic('info', 's14')} Cuando sale el premio mayor, el personaje recibe el primero de esta lista que todavía no tiene (es la misma para chicos y chicas).${nf ? ` Hay ${nf} ${nf === 1 ? 'premio' : 'premios'} fuera de la lista (ya no salen): quedan como están.` : ''}</p>
+      ${n ? `<ol class="jc-rm-lista">${M.piezas.map((p, i) => filaMayor(p, i, n, ro, tipos)).join('')}</ol>` : '<p class="tenue">La lista está vacía: el premio mayor no tiene nada para dar.</p>'}
+      ${ro ? '' : `<div><button type="button" class="btn chico" data-accion="jc-rm-agregar" aria-haspopup="true" aria-expanded="false">${ic('plus', 's14')}Agregar premio mayor</button></div>`}
+      <div id="err-ruleta_mayor">${errBox(J.err.ruleta_mayor)}</div>
+    </div></section>`;
+}
+function filaMayor(p, i, n, ro, tipos) {
+  return `<li class="jc-rm-fila"><span class="n">${i + 1}</span>
+    <button type="button" class="jc-item" data-accion="jc-rm-buscar" data-i="${i}" aria-haspopup="true" aria-expanded="false" aria-label="Cambiar el ítem del premio mayor ${i + 1}: ${esc(nomItem(p.item))}"${dis(ro)}>${icPremio({ item: p.item }, 'chico')}<span>${esc(nomItem(p.item))} <small>#${Number(p.item)}</small></span>${ro ? '' : ic('search', 's14')}</button>
+    <label class="jc-rm-nom"><span class="sr">Nombre que se ve del premio mayor ${i + 1}</span><input class="lc-in" maxlength="60" data-jc="rm-nombre" data-i="${i}" value="${esc(p.nombre)}" placeholder="Nombre que se ve"${dis(ro)}></label>
+    <label><span class="sr">Tipo del premio mayor ${i + 1}</span><select class="sel" data-jc="rm-tipo" data-i="${i}"${dis(ro)}>${tipos.map(t => `<option value="${esc(t)}"${p.tipo === t ? ' selected' : ''}>${esc(cap(t))}</option>`).join('')}</select></label>
+    ${ro ? '' : botonesOrden('jc-rm', i, i > 0, i < n - 1, `el premio mayor ${i + 1}`)}</li>`;
+}
+
+/* ── la Lucky Star: bronce · plata · oro; en cada nivel sale UNO, por su chance (un peso) ── */
+const lkVe = (p, sx) => p.sexo === -1 || p.sexo === sx;
+const lkPcts = (F, sx) => { const tot = F.reduce((a, p) => a + (lkVe(p, sx) ? p.chance : 0), 0); return F.map(p => (lkVe(p, sx) ? pct(p.chance, tot) : '—')); };
+const lkF = (J, n) => (J.borr.lucky_star && LK_NIVELES.some(x => x[0] === n) ? J.borr.lucky_star[n] : null);
+const pctLkHtml = (pc, pa) => `<span>Chico <b class="num">${pc}</b></span><span>Chica <b class="num">${pa}</b></span>`;
+function totLk(F) {
+  const t = sx => F.reduce((a, p) => a + (lkVe(p, sx) ? p.chance : 0), 0), c = t(0), a = t(1);
+  if (!F.length) return 'Sin premios: este nivel no da nada.';
+  if (!c || !a) return `<b style="color:var(--red)">A ${!c && !a ? 'nadie' : !c ? 'un chico' : 'una chica'} no le puede salir nada en este nivel</b>`;
+  return `Chance total: chico <b class="num">${miles(c)}</b> · chica <b class="num">${miles(a)}</b>`;
+}
+function lkTxt(p) {
+  const d = p.dias ? ` · ${p.dias} días` : ' · permanente';
+  if (p.tipo === 'rcoin') return `${miles(p.valor)} Rcoin`;
+  if (p.tipo === 'exp') return `${miles(p.valor)} EXP`;
+  if (p.tipo === 'item') return (p.item ? nomItem(p.item) : 'Prenda sin elegir') + d;
+  return `Set de ${p.items.length} ${p.items.length === 1 ? 'prenda' : 'prendas'}` + d;
+}
+function edLucky(J) {
+  const L = J.borr.lucky_star, s = J.d.servidor || {};
+  if (!L) return `<section class="caja" style="max-width:640px">${vacio('La Lucky Star no está en este server', `El servidor ${envTxt(J.env)} de este juego todavía no tiene la Lucky Star. Cuando la tenga, sus premios se editan aquí.`)}</section>`;
+  const ro = !J.d.puede_editar;
+  return `<section class="caja"><div class="caja-cab"><h3>${ic('star', 's16')}Lucky Star</h3><span class="sub">${cambiadoTxt((s.cambiado || {}).lucky_star)}</span></div>
+      <div class="caja-cuerpo"><p class="jc-nota">${ic('info', 's14')} En cada nivel sale <b>uno</b> de sus premios. La <b>chance</b> es un peso: el % es esa chance sobre el total de lo que le puede salir a ese personaje (un premio «sólo chica» no cuenta para un chico). Días: 0 = permanente.</p></div></section>
+    ${LK_NIVELES.map(([n, em, t]) => seccionLk(J, n, em, t, ro)).join('')}
+    <div id="err-lucky_star">${errBox(J.err.lucky_star)}</div>`;
+}
+function seccionLk(J, n, em, t, ro) {
+  const F = J.borr.lucky_star[n], pc = lkPcts(F, 0), pa = lkPcts(F, 1);
+  return `<section class="caja" id="lk-${n}"><div class="caja-cab"><h3><span aria-hidden="true">${em}</span> ${t} <span class="muy-tenue" style="font:500 12.5px var(--sans)">${F.length} ${F.length === 1 ? 'premio' : 'premios'}</span></h3><span class="sub" data-lk-tot="${n}">${totLk(F)}</span></div>
+    <div class="caja-cuerpo jc-lk">${F.length ? F.map((p, i) => filaLkHtml(n, p, i, ro, pc[i], pa[i])).join('') : '<p class="tenue">Sin premios en este nivel.</p>'}
+      ${ro ? '' : `<div><button type="button" class="btn chico" data-accion="jc-lk-agregar" data-t="${n}">${ic('plus', 's14')}Agregar premio</button></div>`}</div></section>`;
+}
+function filaLkHtml(n, p, i, ro, pc, pa) {
+  const id = ` data-t="${n}" data-i="${i}"`, q = `del premio ${i + 1} (${n})`;
+  let det;
+  if (p.tipo === 'rcoin' || p.tipo === 'exp') det = `<label class="jc-unid">${p.tipo === 'rcoin' ? imgRcoin('chico') : ''}<span class="sr">Cuánto da el premio ${i + 1} (${n})</span><input type="number" class="lc-in corto" min="1" max="100000000" inputmode="numeric" data-jc="lk-valor"${id} value="${p.valor}"${dis(ro)}><span>${p.tipo === 'rcoin' ? 'Rcoin' : 'EXP'}</span></label>`;
+  else if (p.tipo === 'item') det = `<button type="button" class="jc-item" data-accion="jc-lk-buscar"${id} aria-haspopup="true" aria-expanded="false" aria-label="${p.item ? `Cambiar la prenda ${q}: ${esc(nomItem(p.item))}` : `Elegir la prenda ${q}`}"${dis(ro)}>${p.item ? icPremio({ item: p.item, dias: 0 }, 'chico') : ''}<span>${p.item ? `${esc(nomItem(p.item))} <small>#${Number(p.item)}</small>` : 'Elegir prenda…'}</span>${ro ? '' : ic('search', 's14')}</button>`;
+  else det = `<span class="jc-lk-set">${p.items.map((it, j) => `<span class="chip">${esc(nomItem(it))} <small>#${Number(it)}</small>${ro ? '' : `<button type="button" class="btn icono chico fantasma" data-accion="jc-lk-set-quitar"${id} data-j="${j}" aria-label="Quitar ${esc(nomItem(it))} del set">${ic('x', 's14')}</button>`}</span>`).join('') || '<span class="tenue">Set vacío</span>'}${ro ? '' : `<button type="button" class="btn chico" data-accion="jc-lk-set-agregar"${id} aria-haspopup="true" aria-expanded="false">${ic('plus', 's14')}Prenda</button>`}</span>`;
+  return `<div class="jc-lk-fila">
+    <label><span class="sr">Tipo ${q}</span><select class="sel" data-jc="lk-tipo"${id}${dis(ro)}>${LK_TIPOS.map(([v, t]) => `<option value="${v}"${p.tipo === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+    <div class="jc-lk-det">${det}</div>
+    ${p.tipo === 'item' || p.tipo === 'set' ? `<label class="jc-unid"><span class="sr">Días ${q}</span><input type="number" class="lc-num" min="0" max="365" inputmode="numeric" data-jc="lk-dias"${id} value="${p.dias}"${dis(ro)}><span>días</span></label>` : ''}
+    <label><span class="sr">Para quién es el premio ${i + 1} (${n})</span><select class="sel" data-jc="lk-sexo"${id}${dis(ro)}>${LK_SEXOS.map(([v, t]) => `<option value="${v}"${p.sexo === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+    <label class="jc-unid"><span>Chance</span><input type="number" class="lc-num" min="0" max="1000000" inputmode="numeric" data-jc="lk-chance"${id} value="${p.chance}"${dis(ro)}></label>
+    <span class="jc-lk-pct" data-lk-pct="${n}:${i}">${pctLkHtml(pc, pa)}</span>
+    ${ro ? '' : `<button type="button" class="btn icono chico fantasma" data-accion="jc-lk-quitar"${id} aria-label="Quitar el premio ${i + 1} (${n})" title="Quitar">${ic('x', 's14')}</button>`}
+  </div>`;
+}
+function actualizarLk(J, n) {
+  const F = lkF(J, n); if (!F) return;
+  const pc = lkPcts(F, 0), pa = lkPcts(F, 1);
+  F.forEach((p, i) => { const el = $(`[data-lk-pct="${n}:${i}"]`); if (el) el.innerHTML = pctLkHtml(pc[i], pa[i]); });
+  const t = $(`[data-lk-tot="${n}"]`); if (t) t.innerHTML = totLk(F);
+}
+function previaLucky(J) {
+  const L = J.borr.lucky_star;
+  if (!L) return '<div class="lp-vacia">Este server no tiene Lucky Star.</div>';
+  return `${LK_NIVELES.map(([n, em, t]) => {
+    const F = L[n], pc = lkPcts(F, 0), pa = lkPcts(F, 1);
+    return `<div class="jc-lk-prev"><b><span aria-hidden="true">${em}</span> ${t.toUpperCase()}</b>${F.length ? `<table><thead><tr><th>Premio</th><th>Chico</th><th>Chica</th></tr></thead><tbody>${F.map((p, i) => `<tr><td>${esc(lkTxt(p))}</td><td class="num">${pc[i]}</td><td class="num">${pa[i]}</td></tr>`).join('')}</tbody></table>` : '<p class="tenue">Sin premios.</p>'}</div>`;
+  }).join('')}<p class="lp-nota">La probabilidad de cada premio dentro de su nivel, para un chico y para una chica.</p>`;
+}
+
+/* ── la previa del juego (valida sin guardar), una por clave, con su propio turno ── */
+const previaReloj = {};
+function programarPreviaClave(k, ms = 500) {
+  clearTimeout(previaReloj[k]);
+  previaReloj[k] = setTimeout(async () => {
+    const J = S.jc; if (!J || !J.borr[k]) return;
+    const local = errNuevo(J, k);
+    if (local) J.err[k] = local;
+    else {
+      const n = J.seqK[k] = (J.seqK[k] || 0) + 1;
+      const r = await api('contenido/previa', { juego: J.jid, entorno: J.env, clave: k, valor: JSON.parse(ser(J.borr[k])) });
+      if (S.jc !== J || n !== J.seqK[k]) return;
+      J.err[k] = r.ok ? null : (r.d && (r.d.error || r.d.texto)) || `Error ${r.status}`;
+    }
+    const e = $(`#err-${k}`); if (e) e.innerHTML = errBox(J.err[k]);
+  }, ms);
+}
+function errNuevo(J, k) {
+  const v = J.borr[k]; if (!v) return null;
+  if (k === 'ruleta_ropa') {
+    if (v.piezas.length < 1 || v.piezas.length > RR_MAX) return `La escalera de ropa necesita entre 1 y ${RR_MAX} prendas.`;
+    const vistos = {};
+    for (const p of v.piezas) {
+      if (!p.item) return 'Hay una prenda sin ítem en la escalera.';
+      const c = `${p.sexo}:${p.item}`;
+      if (vistos[c]) return `«${p.nombre || p.item}» está dos veces en la escalera de ${sexoRr(p.sexo)}.`;
+      vistos[c] = 1;
+    }
+    return null;
+  }
+  if (k === 'ruleta_mayor') {
+    const m = v.piezas.findIndex(p => !p.item || !String(p.nombre || '').trim() || !p.tipo);
+    return m >= 0 ? `Al premio mayor ${m + 1} le falta el ítem, el nombre o el tipo.` : null;
+  }
+  if (k === 'lucky_star') {
+    for (const [n, , t] of LK_NIVELES) {
+      for (let i = 0; i < v[n].length; i++) {
+        const p = v[n][i];
+        if ((p.tipo === 'rcoin' || p.tipo === 'exp') && !(p.valor > 0)) return `${t}, premio ${i + 1}: falta cuánto da.`;
+        if (p.tipo === 'item' && !p.item) return `${t}, premio ${i + 1}: falta elegir la prenda.`;
+        if (p.tipo === 'set' && !p.items.length) return `${t}, premio ${i + 1}: el set no tiene prendas.`;
+      }
+    }
+  }
+  return null;
+}
+
+/* ── los clics y los cambios de las tres partes nuevas ── */
+function accionNuevo(J, a) {
+  const k = a.dataset.accion, i = Number(a.dataset.i), t = a.dataset.t, E = J.borr.ruleta_ropa, M = J.borr.ruleta_mayor;
+  const listo = (clave, foco) => { pintarCuerpoJ(foco); programarPreviaClave(clave); cambioJ(); };
+  switch (k) {
+    case 'jc-rr-agregar': {
+      const n = a.dataset.n === 'detallada' ? 'detallada' : 'simple', sx = J.rrSexo === 2 ? 2 : 1;
+      return abrirBuscarItem(a, null, id => {
+        if (!E || E.piezas.length >= RR_MAX) return;
+        let pos = -1;
+        E.piezas.forEach((p, j) => { if (p.sexo === sx && p.nivel === n) pos = j; });
+        const pz = { item: id, sexo: sx, nombre: J.nombres[id] || '', nivel: n };
+        if (pos < 0) E.piezas.push(pz); else E.piezas.splice(pos + 1, 0, pz);
+        listo('ruleta_ropa', `[data-accion="jc-rr-agregar"][data-n="${n}"]`);
+      });
+    }
+    case 'jc-rr-mover': {
+      const p = E && E.piezas[i], d = Number(a.dataset.d); if (!p) return;
+      let j = i + d;
+      while (j >= 0 && j < E.piezas.length && (E.piezas[j].sexo !== p.sexo || E.piezas[j].nivel !== p.nivel)) j += d;
+      if (j < 0 || j >= E.piezas.length) return;
+      [E.piezas[i], E.piezas[j]] = [E.piezas[j], E.piezas[i]];
+      return listo('ruleta_ropa', `[data-accion="jc-rr-mover"][data-i="${j}"][data-d="${a.dataset.d}"]`);
+    }
+    case 'jc-rr-quitar': if (!E || !E.piezas[i]) return; E.piezas.splice(i, 1); return listo('ruleta_ropa');
+    case 'jc-rr-pegar': return pegarRopa(J);
+    case 'jc-rm-agregar': return abrirBuscarItem(a, null, id => {
+      if (!M) return;
+      const nom = J.nombres[id] || '';
+      M.piezas.push({ item: id, nombre: nom, tipo: tipoMayor(nom) });
+      listo('ruleta_mayor', `[data-jc="rm-nombre"][data-i="${M.piezas.length - 1}"]`);
+    });
+    case 'jc-rm-buscar': return abrirBuscarItem(a, i, id => {
+      const p = M && M.piezas[i]; if (!p) return;
+      const viejo = J.nombres[p.item];
+      if (!p.nombre.trim() || p.nombre === viejo) p.nombre = J.nombres[id] || p.nombre;      // el nombre a mano se respeta
+      p.item = id;
+      listo('ruleta_mayor', `[data-accion="jc-rm-buscar"][data-i="${i}"]`);
+    });
+    case 'jc-rm-mover': {
+      const j = i + Number(a.dataset.d); if (!M || j < 0 || j >= M.piezas.length) return;
+      [M.piezas[i], M.piezas[j]] = [M.piezas[j], M.piezas[i]];
+      return listo('ruleta_mayor', `[data-accion="jc-rm-mover"][data-i="${j}"][data-d="${a.dataset.d}"]`);
+    }
+    case 'jc-rm-quitar': if (!M || !M.piezas[i]) return; M.piezas.splice(i, 1); return listo('ruleta_mayor');
+    case 'jc-lk-agregar': {
+      const F = lkF(J, t); if (!F) return;
+      F.push(limpioLk({ tipo: 'rcoin', valor: 100, chance: 1 }));
+      return listo('lucky_star', `[data-jc="lk-valor"][data-t="${t}"][data-i="${F.length - 1}"]`);
+    }
+    case 'jc-lk-quitar': { const F = lkF(J, t); if (!F || !F[i]) return; F.splice(i, 1); return listo('lucky_star'); }
+    case 'jc-lk-buscar': return abrirBuscarItem(a, i, id => {
+      const p = (lkF(J, t) || [])[i]; if (!p || p.tipo !== 'item') return;
+      p.item = id;
+      listo('lucky_star', `[data-accion="jc-lk-buscar"][data-t="${t}"][data-i="${i}"]`);
+    });
+    case 'jc-lk-set-agregar': return abrirBuscarItem(a, i, id => {
+      const p = (lkF(J, t) || [])[i]; if (!p || p.tipo !== 'set') return;
+      if (!p.items.includes(id)) p.items.push(id);
+      listo('lucky_star', `[data-accion="jc-lk-set-agregar"][data-t="${t}"][data-i="${i}"]`);
+    });
+    case 'jc-lk-set-quitar': {
+      const p = (lkF(J, t) || [])[i]; if (!p || p.tipo !== 'set') return;
+      p.items.splice(Number(a.dataset.j), 1);
+      return listo('lucky_star', `[data-accion="jc-lk-set-agregar"][data-t="${t}"][data-i="${i}"]`);
+    }
+    default:
+  }
+}
+function cambioNuevo(J, el, final) {
+  const k = el.dataset.jc, i = Number(el.dataset.i), t = el.dataset.t, v = el.value;
+  const num = (a, b) => { if (v === '' && !final) return null; const n = entre(v, a, b); if (final && String(n) !== String(el.value)) el.value = n; return n; };
+  if (k === 'rr-pegar') { J.rrPegar = v; return; }                       // no es borrador: se aplica con «Reemplazar»
+  if (k === 'rr-nivel') {
+    const E = J.borr.ruleta_ropa, p = E && E.piezas[i], nv = v === 'detallada' ? 'detallada' : 'simple';
+    if (!p || p.nivel === nv) return;
+    E.piezas.splice(i, 1); p.nivel = nv;                                   // pasa al FINAL del otro nivel
+    let pos = -1;
+    E.piezas.forEach((q, j) => { if (q.sexo === p.sexo && q.nivel === nv) pos = j; });
+    if (pos < 0) E.piezas.push(p); else E.piezas.splice(pos + 1, 0, p);
+    pintarCuerpoJ(); programarPreviaClave('ruleta_ropa'); cambioJ(); return;
+  }
+  if (k === 'rm-nombre' || k === 'rm-tipo') {
+    const p = J.borr.ruleta_mayor && J.borr.ruleta_mayor.piezas[i]; if (!p) return;
+    p[k.slice(3)] = v; programarPreviaClave('ruleta_mayor'); cambioJ(); return;
+  }
+  const F = lkF(J, t), p = F && F[i]; if (!p) return;
+  if (k === 'lk-tipo') {
+    F[i] = limpioLk(Object.assign({}, p, { tipo: v, valor: p.valor || 100 }));
+    pintarCuerpoJ(`[data-jc="lk-tipo"][data-t="${t}"][data-i="${i}"]`);
+  } else if (k === 'lk-sexo') { const sx = Number(v); p.sexo = sx === 0 || sx === 1 ? sx : -1; actualizarLk(J, t); }
+  else {
+    const campo = k.slice(3);
+    if (!['valor', 'dias', 'chance'].includes(campo)) return;
+    const n = num(campo === 'valor' ? 1 : 0, campo === 'valor' ? 100000000 : campo === 'dias' ? 365 : 1000000);
+    if (n === null) return;
+    p[campo] = n;
+    if (campo === 'chance') actualizarLk(J, t);
+  }
+  programarPreviaClave('lucky_star'); cambioJ();
 }
 
 /* ══════════════ TIRA (los avisos del lobby) ══════════════ */
@@ -1433,6 +1821,7 @@ function previaLanz(J) {
 
 /* ══════════════ publicar y descartar ══════════════ */
 function errLocal(J, k) {
+  if (CLAVES_NUEVAS.includes(k)) return errNuevo(J, k) || J.err[k] || null;      // ★ 02-dic
   if (k === 'tira') return errTira(J);
   if (k === 'ruleta') return errRuleta(J.borr.ruleta) || J.err.ruleta || null;
   if (k === 'asistencia') return J.err.asistencia || null;
@@ -1445,7 +1834,7 @@ function publicarJ() {
   if (!partes.length) return;
   for (const k of partes) {
     const e = errLocal(J, k);
-    if (e) { J.err[k] = e; if (J.tab !== k) { J.tab = k; pintarJ(); } else pintarCuerpoJ(); toast({ t: `${JC_TABS[k][0]}: falta corregir algo`, sub: esc(e), tipo: 'err' }); return; }
+    if (e) { J.err[k] = e; if (J.tab !== tabDe(k)) { J.tab = tabDe(k); pintarJ(); } else pintarCuerpoJ(); toast({ t: `${JC_TABS[k][0]}: falta corregir algo`, sub: esc(e), tipo: 'err' }); return; }
   }
   confirmar({ titulo: `¿Publicar en ${env}?`, icono: 'send', peligro: false, ok: `Publicar en ${env}`,
     txt: `Llega en vivo a ${J.env === 'test' ? 'el servidor de prueba' : 'los launchers de los jugadores'} de <b>${esc(j.nombre)}</b>.`,
@@ -1461,7 +1850,7 @@ function publicarJ() {
         if (S.jc !== J) return;
         if (!r.ok) {
           J.publicando = false; J.err[k] = (r.d && (r.d.error || r.d.texto)) || `Error ${r.status}`;
-          J.tab = k; pintarJ();
+          J.tab = tabDe(k); pintarJ();
           toast({ t: `No se pudo publicar: ${JC_TABS[k][0].toLowerCase()}`, sub: errTxt(r) + (hechas.length ? ` · Sí se publicó: ${hechas.join(', ').toLowerCase()}.` : ''), tipo: 'err', ms: 9000 });
           return;
         }
@@ -1486,6 +1875,9 @@ function refrescarClave(J, k, d) {
     if (k === 'asistencia') { s.asistencia = d.asistencia; s.asistencia_mes = d.asistencia_mes; ponerAsis(J, d.asistencia, d.asistencia_mes); J.alcance = null; }
     if (k === 'ruleta') { s.ruleta = d.ruleta; J.borr.ruleta = clon(d.ruleta); }
     if (k === 'tira') { s.tira = d.tira; ponerTira(J, d.tira); }
+    if (k === 'ruleta_ropa' && d.ruleta_ropa) { s.ruleta_ropa = d.ruleta_ropa; J.borr.ruleta_ropa = ponerRopa(J, d.ruleta_ropa); J.rrPegarInf = ''; }
+    if (k === 'ruleta_mayor' && d.ruleta_mayor) { s.ruleta_mayor = d.ruleta_mayor; J.borr.ruleta_mayor = ponerMayor(J, d.ruleta_mayor); }
+    if (k === 'lucky_star' && d.lucky_star) { s.lucky_star = d.lucky_star; J.borr.lucky_star = ponerLucky(J, d.lucky_star); }
   }
   J.orig[k] = ser(J.borr[k]);
 }
@@ -1499,6 +1891,7 @@ function descartarJ() {
         if (k === 'asistencia') { ponerAsis(J, s.asistencia, s.asistencia_mes); J.alcance = null; } else if (k === 'tira') ponerTira(J, s.tira);
         else J.borr[k] = JSON.parse(J.orig[k]);
       });
+      J.rrPegarInf = '';
       if (s && !suciasJc(J).includes('asistencia') && J.mesVer !== `${s.asistencia_mes.anio}-${dos(s.asistencia_mes.mes)}`) ponerAsis(J, J.borr.asistencia, s.asistencia_mes);
       pintarJ();
       toast({ t: 'Cambios descartados', tipo: 'info' });
@@ -1516,7 +1909,9 @@ function accionJc(a) {
   if (k === 'jc-dia') { J.dia = a.dataset.f; J.alcance = null; $$('.lc-dia').forEach(b => { const on = b.dataset.f === J.dia; b.classList.toggle('sel', on); b.setAttribute('aria-pressed', on); }); repintarDia(J); pintarPreviaJ(); return; }
   if (k === 'jc-mes') { const [y, m] = J.mesVer.split('-').map(Number), d = new Date(y, m - 1 + Number(a.dataset.d), 1); J.mesVer = `${d.getFullYear()}-${dos(d.getMonth() + 1)}`; programarPreviaAsis(0); return; }
   if (k === 'jc-ru-modo') { J.modoRueda = a.dataset.m; pintarPreviaJ(); return; }
+  if (k === 'jc-rr-sexo') { J.rrSexo = Number(a.dataset.v) === 2 ? 2 : 1; J.rrPegarInf = ''; pintarCuerpoJ(`[data-accion="jc-rr-sexo"][data-v="${J.rrSexo}"]`); return; }
   if (!puedeJc(J, J.tab)) return;
+  if (k.startsWith('jc-rr-') || k.startsWith('jc-rm-') || k.startsWith('jc-lk-')) return accionNuevo(J, a);      // ★ 02-dic
   const A = J.borr.asistencia, R = J.borr.ruleta, T = J.borr.tira;
   switch (k) {
     case 'jc-p-tipo': { const { r } = reglaActual(J); if (!r) return; r.premios[i] = a.dataset.t === 'rcoin' ? { rcoin: 1000 } : { item: 0, cant: 1 }; repintarDia(J); if (a.dataset.t === 'item') abrirBuscarItem($(`[data-accion="jc-p-buscar"][data-i="${i}"]`), i); else programarPreviaAsis(); break; }
@@ -1571,6 +1966,7 @@ function cambioJc(el, final) {
     cambioJ(); return;
   }
   const A = J.borr.asistencia, R = J.borr.ruleta, T = J.borr.tira;
+  if (k.startsWith('rr-') || k.startsWith('rm-') || k.startsWith('lk-')) return cambioNuevo(J, el, final);      // ★ 02-dic
   const num = (a, b) => { if (v === '' && !final) return null; const n = entre(v, a, b); if (final && String(n) !== String(el.value)) el.value = n; return n; };
   switch (k) {
     case 'as-activa': A.activa = v; pintarCuerpoJ('[data-jc="as-activa"]'); break;
@@ -1611,11 +2007,12 @@ function cambioJc(el, final) {
 }
 /* buscar un ítem para un premio (por número o por nombre, en el catálogo del juego) */
 let busqReloj = null;
-function abrirBuscarItem(ancla, i) {
+function abrirBuscarItem(ancla, i, alElegir) {
   if (!ancla) return;
   abrirPop(ancla, `<div class="jc-buscar"><label class="campo">${ic('search', 's16')}<span class="sr">Buscar ítem</span><input id="jcBusq" placeholder="Número o nombre del ítem" autocomplete="off" spellcheck="false"></label>
     <div id="jcBusRes" class="jc-bus-res" aria-live="polite"><p>Escriba el número o parte del nombre.</p></div></div>`, 320);
   pop._i = i;
+  pop._alElegir = alElegir || null;
   pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Buscar ítem');
   const inp = $('#jcBusq'); if (inp) inp.focus();
 }
@@ -1633,7 +2030,8 @@ async function buscarItem(q) {
     : `<p>Ningún ítem coincide con «${esc(q)}».</p>`;
 }
 function elegirItem(id) {
-  const J = S.jc, i = pop ? pop._i : null; cerrarPop();
+  const J = S.jc, i = pop ? pop._i : null, fn = pop ? pop._alElegir : null; cerrarPop();
+  if (fn) { if (J) fn(Number(id)); return; }
   const { r } = reglaActual(J); if (!r || i == null || !r.premios[i]) return;
   const p = r.premios[i], antes = p.dias != null ? { dias: p.dias } : { cant: p.cant || 1 };
   r.premios[i] = Object.assign({ item: Number(id) }, antes);

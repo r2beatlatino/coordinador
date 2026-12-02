@@ -12,6 +12,9 @@ Cada regla con su control al revés (⟲):
   5 · novedades: dos editando a la vez ⟲ la base vieja da 409 y no pisa
   6 · lanzamiento: sólo ADMIN; escribe config/lanzamientos.json y el portero lo lee ⟲ moderador 403 ⟲ fecha mala 400
   7 · el error del server del juego llega tal cual (400 con su porqué)
+  8 · ★ 02-dic escalera de ropa, premios mayores y Lucky Star: el GET las trae; al guardar viajan SÓLO los campos que
+      el juego edita ⟲ un campo de más (el nombre que agrega el GET, el %) no viaja ⟲ una clave desconocida: 400 y nada
+      viaja ⟲ forma mala: 400 y nada viaja · `fuera` vuelve tal cual · un server sin Lucky Star: «no está en este server»
 """
 import contextlib
 import io
@@ -47,8 +50,14 @@ JUEGO = {"noticias": [
     {"titulo": "Parche GB 1.0", "etiqueta": "parche", "juego": "gunbound", "fecha": "2026-11-19", "activo": True},
     {"titulo": "Parche EDA", "etiqueta": "parche", "juego": "eda", "fecha": "2026-11-18", "activo": True},
     {"titulo": "Mantenimiento", "etiqueta": "mantenimiento", "juego": "general", "fecha": "2026-11-17", "activo": True},
-], "asistencia": {"base": {"premios": [{"rcoin": 2000}]}}, "ruleta": {"casillas": []}, "tira": []}
+], "asistencia": {"base": {"premios": [{"rcoin": 2000}]}}, "ruleta": {"casillas": []}, "tira": [],
+    "ruleta_ropa": {"piezas": [{"item": 300101, "sexo": 1, "nombre": "Gorro de bruja", "nivel": "simple"}]},
+    "ruleta_mayor": {"piezas": [{"item": 1000930, "nombre": "Aura Mariposas", "tipo": "aura"}],
+                     "fuera": {"1000929": "Aura Poder del Ritmo"}},
+    "lucky_star": {"bronce": [{"tipo": "rcoin", "valor": 500, "dias": 0, "sexo": -1, "chance": 3}],
+                   "plata": [], "oro": [{"tipo": "item", "item": 297, "dias": 30, "sexo": 1, "chance": 1}]}}
 VISTO = {"posts": []}
+CON_LUCKY = {"si": True}             # ⟲ prod de hoy: sin Lucky Star (el juego contesta 404 a esa clave)
 
 
 class Juego(BaseHTTPRequestHandler):
@@ -64,7 +73,13 @@ class Juego(BaseHTTPRequestHandler):
         self.wfile.write(b)
 
     def _todo(self):
-        return dict(JUEGO, version=1, etiquetas=["parche", "ropa", "mantenimiento"], etiquetas_general=["mantenimiento"],
+        j = dict(JUEGO)
+        if CON_LUCKY["si"]:            # el GET agrega lo que es sólo para mirar: el nombre y el % de cada fila
+            j["lucky_star"] = {n: [dict(p, nombre="x", pct_chico=50.0, pct_chica=50.0) for p in f]
+                               for n, f in JUEGO["lucky_star"].items()}
+        else:
+            j.pop("lucky_star")
+        return dict(j, version=1, etiquetas=["parche", "ropa", "mantenimiento"], etiquetas_general=["mantenimiento"],
                     cambiado={}, asistencia_mes={"dias": []}, ruleta_resumen={}, ruleta_mayor_total=60,
                     tira_texto_max=120, tira_total_max=900)
 
@@ -80,6 +95,8 @@ class Juego(BaseHTTPRequestHandler):
             return self._mandar(404, {"error": "no existe"})
         d = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
         VISTO["posts"].append(d)
+        if d.get("clave") == "lucky_star" and not CON_LUCKY["si"]:
+            return self._mandar(404, {"error": "no existe"})
         if self.path.endswith("/previa"):
             return self._mandar(200, {"ok": True, "valor": d.get("valor")})
         if d.get("clave") == "noticias" and any(n.get("juego") not in ("r2beat", "eda", "gunbound", "general", "love")
@@ -246,6 +263,61 @@ ok(cod == 200 and d["items"][0]["item"] == 297, "buscar ítems pasa por el Coord
 cod, d = callado(CT.previa, CO, P, JEFA, {"juego": "r2beat2013", "entorno": "live", "clave": "asistencia", "valor": {"a": 1}})
 ok(cod == 200 and VISTO["posts"][-1].get("clave") == "asistencia" and "quien" not in VISTO["posts"][-1],
    "la previa viaja sin «quien» (no guarda nada)")
+
+print("8 · ★ escalera de ropa, premios mayores y Lucky Star")
+cod, d = callado(CT.leer, CO, P, JEFA, "r2beat2013", "live", AHORA)
+sv = d["servidor"] or {}
+ok(cod == 200 and sv.get("ruleta_ropa", {}).get("piezas", [{}])[0].get("item") == 300101
+   and sv.get("ruleta_mayor", {}).get("fuera") == {"1000929": "Aura Poder del Ritmo"}
+   and sv.get("lucky_star", {}).get("oro", [{}])[0].get("nombre") == "x",
+   "el GET trae la escalera, los premios mayores (con `fuera`) y la Lucky Star (con su nombre para mirar)")
+VISTO["posts"].clear()
+ropa = {"piezas": [{"item": 300102, "sexo": 2, "nombre": "Vestido", "nivel": "detallada", "_k": "a", "icono": "x"}],
+        "extra": 1}
+cod, _ = callado(CT.guardar, CO, P, JEFA, {"juego": "r2beat2013", "entorno": "live", "clave": "ruleta_ropa", "valor": ropa}, AHORA)
+ok(cod == 200 and VISTO["posts"][-1]["valor"] == {"piezas": [{"item": 300102, "sexo": 2, "nombre": "Vestido",
+                                                                "nivel": "detallada"}]},
+   f"la escalera viaja con item · sexo · nombre · nivel ({cod})")
+ok("_k" not in json.dumps(VISTO["posts"][-1]) and "icono" not in json.dumps(VISTO["posts"][-1])
+   and "extra" not in VISTO["posts"][-1]["valor"], "⟲ los campos de más (de la pieza y de afuera) NO viajan")
+mayor = {"piezas": [{"item": 1000964, "nombre": "Montura", "tipo": "montura", "nombre_juego": "y"}],
+         "fuera": {"1000929": "Aura Poder del Ritmo"}}
+cod, _ = callado(CT.guardar, CO, P, JEFA, {"juego": "r2beat2013", "entorno": "live", "clave": "ruleta_mayor", "valor": mayor}, AHORA)
+ok(cod == 200 and VISTO["posts"][-1]["valor"] == {"piezas": [{"item": 1000964, "nombre": "Montura", "tipo": "montura"}],
+                                                  "fuera": {"1000929": "Aura Poder del Ritmo"}},
+   f"los premios mayores viajan sin lo de más, y `fuera` vuelve tal cual ({cod})")
+aud = P._propia().execute("SELECT accion FROM auditoria ORDER BY id DESC LIMIT 1").fetchone()
+ok(aud and aud["accion"] == "contenido · ruleta_mayor", "y queda en la auditoría del Coordinador")
+lucky = {"bronce": [{"tipo": "exp", "valor": 900, "dias": 0, "sexo": 0, "chance": 2, "nombre": "x", "pct_chico": 100}],
+         "plata": [{"tipo": "set", "items": [11, 12], "dias": 7, "sexo": 1, "chance": 1}], "oro": [], "diamante": [{}]}
+cod, _ = callado(CT.previa, CO, P, JEFA, {"juego": "r2beat2013", "entorno": "live", "clave": "lucky_star", "valor": lucky})
+v = VISTO["posts"][-1]["valor"]
+ok(cod == 200 and v["bronce"] == [{"tipo": "exp", "valor": 900, "dias": 0, "sexo": 0, "chance": 2}]
+   and v["plata"][0]["items"] == [11, 12] and v["oro"] == [], f"la previa de la Lucky Star viaja limpia ({cod})")
+ok("diamante" not in v and "nombre" not in json.dumps(v) and "pct_chico" not in json.dumps(v),
+   "⟲ ni un nivel inventado (diamante) ni el nombre ni el % que agrega el GET")
+n = len(VISTO["posts"])
+cod, d = callado(CT.guardar, CO, P, JEFA, {"juego": "r2beat2013", "entorno": "live", "clave": "ruleta_vip", "valor": {}}, AHORA)
+ok(cod == 400 and len(VISTO["posts"]) == n, f"⟲ una clave desconocida (ruleta_vip): 400 y nada viaja ({cod})")
+for malo, que in (([1, 2], "una lista en vez de {piezas}"), ({"piezas": "x"}, "piezas que no son lista"),
+                  ({"piezas": [5]}, "una pieza que no es objeto")):
+    cod, d = callado(CT.guardar, CO, P, JEFA, {"juego": "r2beat2013", "entorno": "live", "clave": "ruleta_ropa", "valor": malo}, AHORA)
+    ok(cod == 400 and len(VISTO["posts"]) == n, f"⟲ {que}: 400 y nada viaja ({cod}: {d.get('error')})")
+cod, d = callado(CT.guardar, CO, P, MOD, {"juego": "r2beat2013", "entorno": "live", "clave": "lucky_star", "valor": lucky}, AHORA)
+ok(cod == 404 and len(VISTO["posts"]) == n, f"⟲ el moderador de GunBound no toca la Lucky Star de R2Beat ({cod})")
+CON_LUCKY["si"] = False
+cod, d = callado(CT.leer, CO, P, JEFA, "r2beat2013", "live", AHORA)
+ok(cod == 200 and d["servidor"] and d["servidor"]["lucky_star"] is None and d["servidor"]["ruleta_ropa"],
+   "un server sin Lucky Star: el resto se lee igual y `lucky_star` viene vacío")
+cod, d = callado(CT.guardar, CO, P, JEFA, {"juego": "r2beat2013", "entorno": "live", "clave": "lucky_star", "valor": lucky}, AHORA)
+ok(cod == 404 and d.get("sin_lucky") and "no está en este server" in d.get("error", ""),
+   f"y guardarla: «{d.get('error')}» ({cod})")
+cod, d = callado(CT.previa, CO, P, JEFA, {"juego": "r2beat2013", "entorno": "live", "clave": "lucky_star", "valor": lucky})
+ok(cod == 404 and d.get("sin_lucky"), f"la previa, igual ({cod})")
+cod, d = callado(CT.guardar, CO, P, JEFA, {"juego": "r2beat2013", "entorno": "live", "clave": "ruleta_ropa",
+                                           "valor": {"piezas": []}}, AHORA)
+ok(cod == 200, f"⟲ el 404 es SÓLO de la Lucky Star: la escalera se sigue guardando ({cod})")
+CON_LUCKY["si"] = True
 
 juego_srv.shutdown()
 P.cerrar_conexiones()
