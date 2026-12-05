@@ -170,8 +170,12 @@ run(`
   run(`var H2 = nuevoJc({servidor: HBS(), puede_editar: true, es_admin: false}, 'r2beat2013', 'live'); S.jc = H2;
        accionJc({dataset: {accion: 'jc-hb-celda', d: 'martes', h: '3'}});`);
   ok(run(`!puedeJc(H2, 'horario_bonus') && !H2.hb.G.martes[3] && !edHorario(H2).includes('jc-hb-fabrica')
-       && !edHorario(H2).includes('jc-hb-pincel') && edHorario(H2).includes(' disabled')`),
-    '⟲ un moderador lo ve pero no lo cambia (sólo ADMIN)');
+       && !edHorario(H2).includes('jc-hb-pincel') && edHorario(H2).includes(' disabled') && edHorario(H2).includes('permiso «Eventos x2»')`),
+    '⟲ un moderador SIN el permiso lo ve pero no lo cambia');
+  run(`var H4 = nuevoJc({servidor: HBS(), puede_editar: true, es_admin: false, puede_horario: true}, 'r2beat2013', 'live'); S.jc = H4;
+       accionJc({dataset: {accion: 'jc-hb-celda', d: 'martes', h: '3'}});`);
+  ok(run(`puedeJc(H4, 'horario_bonus') && H4.hb.G.martes[3] === 'ambos' && edHorario(H4).includes('jc-hb-fabrica')`),
+    'con el permiso «Eventos x2» (puede_horario) el moderador sí pinta y publica');
   run(`var H3 = nuevoJc({servidor: Object.assign(HBS(), {horario_bonus_hay: false, horario_bonus: null}), puede_editar: true, es_admin: true}, 'r2beat2013', 'live');`);
   ok(run(`!tabsC(H3).includes('horario_bonus') && !H3.borr.horario_bonus`), '⟲ un server sin horario: no hay pestaña');
 

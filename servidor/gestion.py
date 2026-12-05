@@ -65,6 +65,9 @@ ASIGNABLES = {
     # ★ 27-nov (Eñeños: «cuentas GM NPC desechables, de 1 solo uso, y sus acciones quedan registradas como que el
     #   moderador generó y usó la cuenta»). El juego (`gm_npc.py`) crea todo y devuelve la clave UNA vez.
     "gm_npc": ("Cuentas GM NPC: crear cuentas de una sesión (NPC en la sala, rates, campanas, anuncios)", None),
+    # ★ 05-dic (Eñeños: «¿puede ser un permiso asignable?»): la pestaña «Eventos x2» del contenido — el horario bonus
+    #   (EXP / RCoin x2 de TODO el server). Lo chequea `contenido.puede_horario`; el ADMIN lo tiene siempre.
+    "horario_bonus": ("Eventos x2: cambiar el horario bonus (EXP y RCoin de todo el server)", None),
 }
 # ★ 26-nov: acciones que NO se asignan: sólo un ADMIN (el permiso no existe para un moderador).
 SOLO_ADMIN = {"seguridad/ajustes": "Cambiar los interruptores de seguridad (topes por PC / IP, baneo por PC)",
@@ -83,7 +86,7 @@ RED = "_red"                       # la «fila» de los permisos de toda la red 
 ASIGNABLES_RED = ("clave",)
 # lo que se puede asignar en cada tipo de servidor
 ASIGNABLES_DE = {"r2beat": ("rcoin", "exp", "item/dar", "item/quitar", "apodo", "licencia", "gorila", "chat", "torneos",
-                            "seguridad", "cupones", "gm_npc"),
+                            "seguridad", "cupones", "gm_npc", "horario_bonus"),
                  "contrato1": ("moneda",)}
 _MONEDA_ID = re.compile(r"^[a-z0-9_]{1,20}$")
 CUPOS = ("rcoin", "exp")
