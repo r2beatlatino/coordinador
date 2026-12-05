@@ -58,6 +58,9 @@ JUEGO = {"noticias": [
                    "plata": [], "oro": [{"tipo": "item", "item": 297, "dias": 30, "sexo": 1, "chance": 1}]}}
 VISTO = {"posts": []}
 CON_LUCKY = {"si": True}             # ⟲ prod de hoy: sin Lucky Star (el juego contesta 404 a esa clave)
+CON_HORARIO = {"si": True}           # ★ 05-dic ⟲ un server sin horario_bonus.py: 404 a esa clave
+HORARIO = {"activo": True, "x": 2.0, "dias": {"lunes": [[20, 22, "ambos"]]}, "de_fabrica": True,
+           "ahora": {"exp": 1.0, "coin": 1.0}, "hora": "lunes 10:00"}
 
 
 class Juego(BaseHTTPRequestHandler):
@@ -79,6 +82,10 @@ class Juego(BaseHTTPRequestHandler):
                                for n, f in JUEGO["lucky_star"].items()}
         else:
             j.pop("lucky_star")
+        if CON_HORARIO["si"]:
+            j["horario_bonus"], j["horario_bonus_hay"] = HORARIO, True
+        else:
+            j["horario_bonus_hay"] = False
         return dict(j, version=1, etiquetas=["parche", "ropa", "mantenimiento"], etiquetas_general=["mantenimiento"],
                     cambiado={}, asistencia_mes={"dias": []}, ruleta_resumen={}, ruleta_mayor_total=60,
                     tira_texto_max=120, tira_total_max=900)
@@ -97,6 +104,12 @@ class Juego(BaseHTTPRequestHandler):
         VISTO["posts"].append(d)
         if d.get("clave") == "lucky_star" and not CON_LUCKY["si"]:
             return self._mandar(404, {"error": "no existe"})
+        if d.get("clave") == "horario_bonus":
+            if not CON_HORARIO["si"]:
+                return self._mandar(404, {"error": "no existe"})
+            if not self.path.endswith("/previa"):
+                HORARIO.update(d["valor"] if d["valor"] != "fabrica" else {"de_fabrica": True})
+                return self._mandar(200, dict(self._todo(), ok=True))
         if self.path.endswith("/previa"):
             return self._mandar(200, {"ok": True, "valor": d.get("valor")})
         if d.get("clave") == "noticias" and any(n.get("juego") not in ("r2beat", "eda", "gunbound", "general", "love")
@@ -318,6 +331,45 @@ cod, d = callado(CT.guardar, CO, P, JEFA, {"juego": "r2beat2013", "entorno": "li
                                            "valor": {"piezas": []}}, AHORA)
 ok(cod == 200, f"⟲ el 404 es SÓLO de la Lucky Star: la escalera se sigue guardando ({cod})")
 CON_LUCKY["si"] = True
+
+# ── ★ 05-dic · el HORARIO BONUS (Eventos x2) ──────────────────────────────────────────────────────
+cod, d = callado(CT.leer, CO, P, JEFA, "r2beat2013", "live", AHORA)
+ok(cod == 200 and d["servidor"]["horario_bonus_hay"] is True and d["servidor"]["horario_bonus"]["x"] == 2.0,
+   "el horario bonus llega al panel (y `horario_bonus_hay`)")
+hb = {"activo": True, "x": 3, "dias": {"lunes": [[20, 22, "ambos"]], "sabado": [[0, 24, "exp"]]}, "de_fabrica": False,
+      "por": "otro", "ahora": {"exp": 9}}
+n = len(VISTO["posts"])
+cod, d = callado(CT.guardar, CO, P, MOD, {"juego": "r2beat2013", "entorno": "live", "clave": "horario_bonus", "valor": hb}, AHORA)
+ok(cod in (403, 404) and len(VISTO["posts"]) == n, f"⟲ el moderador de GunBound NO cambia el horario bonus de R2Beat ({cod})")
+with contextlib.redirect_stdout(io.StringIO()):
+    MODR2 = P.registrar("modr2", clave_txt="clave-modr2", ip="10.2.0.9")[1]["uid"]
+with open(os.environ["R2_MODERADOR_ARCHIVO"], "a", encoding="utf-8") as f:
+    f.write(f"{MODR2} r2beat2013\n")
+ok(CT.puede_editar(P, MODR2, "r2beat2013"), "(el moderador de R2Beat sí edita el resto del contenido)")
+cod, d = callado(CT.guardar, CO, P, MODR2, {"juego": "r2beat2013", "entorno": "live", "clave": "horario_bonus", "valor": hb}, AHORA)
+ok(cod == 403 and "ADMIN" in d.get("error", "") and len(VISTO["posts"]) == n,
+   f"⟲ ni el moderador de R2Beat: «{d.get('error')}» ({cod})")
+cod, d = callado(CT.guardar, CO, P, JEFA, {"juego": "r2beat2013", "entorno": "live", "clave": "horario_bonus", "valor": hb}, AHORA)
+v = VISTO["posts"][-1]["valor"]
+ok(cod == 200 and v == {"activo": True, "x": 3.0, "dias": {"lunes": [[20, 22, "ambos"]], "sabado": [[0, 24, "exp"]]}},
+   f"la ADMIN lo guarda y viaja SÓLO {{activo, x, dias}} — sin de_fabrica/por/ahora ({cod})")
+aud = P._propia().execute("SELECT accion FROM auditoria ORDER BY id DESC LIMIT 1").fetchone()
+ok(aud and aud["accion"] == "contenido · horario_bonus", "y queda en la auditoría del Coordinador")
+cod, d = callado(CT.guardar, CO, P, JEFA, {"juego": "r2beat2013", "entorno": "live", "clave": "horario_bonus", "valor": "fabrica"}, AHORA)
+ok(cod == 200 and VISTO["posts"][-1]["valor"] == "fabrica", f"«Volver al de fábrica» viaja como \"fabrica\" ({cod})")
+n = len(VISTO["posts"])
+for malo, que in (({"x": 2}, "sin días"), ({"x": "mucho", "dias": {}}, "un multiplicador que no es número"),
+                  ({"dias": {"feriado": []}}, "un día inventado"), ({"dias": {"lunes": [[1, 2, "oro"]]}}, "un «qué» inventado"),
+                  ({"dias": {"lunes": [[1, 2]]}}, "una franja corta"), ([1], "una lista")):
+    cod, d = callado(CT.guardar, CO, P, JEFA, {"juego": "r2beat2013", "entorno": "live", "clave": "horario_bonus", "valor": malo}, AHORA)
+    ok(cod == 400 and len(VISTO["posts"]) == n, f"⟲ {que}: 400 y nada viaja ({cod}: {d.get('error')})")
+CON_HORARIO["si"] = False
+cod, d = callado(CT.leer, CO, P, JEFA, "r2beat2013", "live", AHORA)
+ok(cod == 200 and d["servidor"]["horario_bonus"] is None and d["servidor"]["horario_bonus_hay"] is False,
+   "un server sin horario: se lee igual y viene vacío")
+cod, d = callado(CT.guardar, CO, P, JEFA, {"juego": "r2beat2013", "entorno": "live", "clave": "horario_bonus", "valor": hb}, AHORA)
+ok(cod == 404 and d.get("sin_horario") and "no está en este server" in d.get("error", ""), f"y guardarlo: «{d.get('error')}» ({cod})")
+CON_HORARIO["si"] = True
 
 juego_srv.shutdown()
 P.cerrar_conexiones()
