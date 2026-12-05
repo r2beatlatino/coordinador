@@ -347,8 +347,38 @@ with open(os.environ["R2_MODERADOR_ARCHIVO"], "a", encoding="utf-8") as f:
     f.write(f"{MODR2} r2beat2013\n")
 ok(CT.puede_editar(P, MODR2, "r2beat2013"), "(el moderador de R2Beat sí edita el resto del contenido)")
 cod, d = callado(CT.guardar, CO, P, MODR2, {"juego": "r2beat2013", "entorno": "live", "clave": "horario_bonus", "valor": hb}, AHORA)
-ok(cod == 403 and "ADMIN" in d.get("error", "") and len(VISTO["posts"]) == n,
-   f"⟲ ni el moderador de R2Beat: «{d.get('error')}» ({cod})")
+ok(cod == 403 and "Eventos x2" in d.get("error", "") and len(VISTO["posts"]) == n,
+   f"⟲ ni el moderador de R2Beat SIN el permiso: «{d.get('error')}» ({cod})")
+# ★ 05-dic: el permiso asignable «horario_bonus» (gestion.ASIGNABLES) — como lo guarda «Permisos» del Coordinador
+from servidor import gestion as GE  # noqa: E402
+ok("horario_bonus" in GE.ASIGNABLES and "horario_bonus" in GE.ASIGNABLES_DE["r2beat"],
+   "«Eventos x2» es un permiso asignable de R2Beat")
+
+
+def dar_permisos(uid, juego, acciones):
+    c = GE._con(P)
+    c.execute("INSERT INTO permisos_juego (uid, juego, acciones, cupo_rcoin, cupo_exp, cambiado, quien, monedas) "
+              "VALUES (?, ?, ?, 0, 0, '', 'prueba', '{}') ON CONFLICT(uid, juego) DO UPDATE SET acciones = excluded.acciones",
+              (uid, juego, json.dumps(acciones)))
+    c.commit()
+
+
+dar_permisos(MODR2, "r2beat2013", ["rcoin", "exp"])
+cod, d = callado(CT.guardar, CO, P, MODR2, {"juego": "r2beat2013", "entorno": "live", "clave": "horario_bonus", "valor": hb}, AHORA)
+ok(cod == 403 and len(VISTO["posts"]) == n, f"⟲ con OTROS permisos (Rcoin, EXP) tampoco ({cod})")
+ok(callado(CT.leer, CO, P, MODR2, "r2beat2013", "live", AHORA)[1].get("puede_horario") is False,
+   "⟲ y el panel le dice `puede_horario: false`")
+dar_permisos(MODR2, "r2beat2013", ["rcoin", "horario_bonus"])
+cod, d = callado(CT.guardar, CO, P, MODR2, {"juego": "r2beat2013", "entorno": "live", "clave": "horario_bonus", "valor": hb}, AHORA)
+ok(cod == 200 and len(VISTO["posts"]) == n + 1, f"con el permiso «Eventos x2» el moderador SÍ lo guarda ({cod})")
+ok(callado(CT.leer, CO, P, MODR2, "r2beat2013", "live", AHORA)[1].get("puede_horario") is True,
+   "y el panel le dice `puede_horario: true`")
+aud = P._propia().execute("SELECT accion FROM auditoria ORDER BY id DESC LIMIT 1").fetchone()
+ok(aud and aud["accion"] == "contenido · horario_bonus", "(y queda en la auditoría con su nombre)")
+dar_permisos(MODR2, "r2beat2013", [])
+cod, d = callado(CT.guardar, CO, P, MODR2, {"juego": "r2beat2013", "entorno": "live", "clave": "horario_bonus", "valor": hb}, AHORA)
+ok(cod == 403, f"⟲ se lo sacan y ya no puede ({cod})")
+n = len(VISTO["posts"])
 cod, d = callado(CT.guardar, CO, P, JEFA, {"juego": "r2beat2013", "entorno": "live", "clave": "horario_bonus", "valor": hb}, AHORA)
 v = VISTO["posts"][-1]["valor"]
 ok(cod == 200 and v == {"activo": True, "x": 3.0, "dias": {"lunes": [[20, 22, "ambos"]], "sabado": [[0, 24, "exp"]]}},

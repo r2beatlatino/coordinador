@@ -796,7 +796,7 @@ function nombresDe(J, mes) {
 }
 const tabsC = J => [...(J.d.pagina_local ? ['pagina'] : []), ...(J.d.servidor ? ['asistencia', 'ruleta', 'lucky_star', ...(J.d.servidor.horario_bonus ? ['horario_bonus'] : []), 'tira'] : []), ...(J.d.lanzamiento ? ['lanzamiento'] : [])];
 const tabsJc = J => [...(J.g && J.g.ok ? ['resumen', 'personas', ...(tieneSeg(J) ? ['seguridad'] : []), ...(tieneCup(J) ? ['cupones'] : []), ...(tieneGmn(J) ? ['gmnpc'] : [])] : []), ...(J.t ? ['torneos'] : []), ...tabsC(J)];      // ★ fase C: la gestión, primero (★ y los torneos)
-const puedeJc = (J, k) => (k === 'resumen' || k === 'personas' || k === 'seguridad' || k === 'cupones' || k === 'gmnpc' ? false : k === 'lanzamiento' || k === 'horario_bonus' ? !!J.d.es_admin : !!J.d.puede_editar);
+const puedeJc = (J, k) => (k === 'resumen' || k === 'personas' || k === 'seguridad' || k === 'cupones' || k === 'gmnpc' ? false : k === 'lanzamiento' ? !!J.d.es_admin : k === 'horario_bonus' ? hbPuede(J) : !!J.d.puede_editar);
 const suciasJc = J => Object.keys(J.borr).filter(k => puedeJc(J, k) && ser(J.borr[k]) !== J.orig[k]);
 const juegoCat = jid => S.catalogo.find(x => x.id === jid) || S.juegos.find(x => x.id === jid) || { id: jid, nombre: jid, color: '' };
 const envTxt = env => ENV_TXT[env] || 'PROD';
@@ -1736,7 +1736,9 @@ function cambioNuevo(J, el, final) {
    Eñeños: «el horario del bonus deberá ser seteable desde el Coordinador». En el juego es `horario_bonus.py` (el PR #49):
    mueve las mismas perillas que `.rate`. La grilla de la semana, como la pestaña «Eventos x2» del tablero del juego: cada
    hora es nada · EXP · RCoin · ambos y se pinta con el pincel elegido. Viaja en franjas {activo, x, dias: {lunes: [[desde,
-   hasta, qué]]}}; «Volver al de fábrica» manda "fabrica". ⛔ Sólo ADMIN: mueve la economía de todo el server. */
+   hasta, qué]]}}; «Volver al de fábrica» manda "fabrica". ⛔ Mueve la economía de todo el server: ADMIN, o el moderador con
+   el permiso asignable «Eventos x2» (`puede_horario`, ★ 05-dic). */
+const hbPuede = J => !!(J.d.puede_horario || J.d.es_admin);
 CLAVES_NUEVAS.push('horario_bonus');
 JC_TABS.horario_bonus = ['Eventos x2', 'clock'];
 const HB_DIAS = [['lunes', 'Lun', 'lunes'], ['martes', 'Mar', 'martes'], ['miercoles', 'Mié', 'miércoles'], ['jueves', 'Jue', 'jueves'],
@@ -1775,7 +1777,7 @@ function hbHoras(G) {
 function edHorario(J) {
   const H = J.borr.horario_bonus, s = J.d.servidor || {}, e = s.horario_bonus || {};
   if (!H) return `<section class="caja" style="max-width:640px">${vacio('El horario bonus no está en este server', `El servidor ${envTxt(J.env)} de este juego todavía no tiene el horario bonus. Cuando lo tenga, se edita aquí.`)}</section>`;
-  const ro = !J.d.es_admin, G = J.hb.G, hs = hbHoras(G);
+  const ro = !hbPuede(J), G = J.hb.G, hs = hbHoras(G);
   const origen = e.de_fabrica ? 'Rige el horario de fábrica.' : `Cambiado por ${esc(e.por || 'alguien')} · ${esc(e.cuando || '')}`;
   const cab = `<tr><th scope="col">Hora</th>${HB_DIAS.map(([, c]) => `<th scope="col">${c}</th>`).join('')}</tr>`;
   const filas = Array.from({ length: 24 }, (_, h) => `<tr><th scope="row">${dos(h)}:00</th>${HB_DIAS.map(([d, , nom]) => {
@@ -1784,7 +1786,7 @@ function edHorario(J) {
   }).join('')}</tr>`).join('');
   return `<section class="caja"><div class="caja-cab"><h3>${ic('clock', 's16')}Eventos x2 · Bonus Time</h3><span class="sub">${origen}</span></div>
     <div class="caja-cuerpo">
-      <p class="jc-nota">${ic('info', 's14')} EXP y RCoin multiplicados <b>solos</b>, por horario, en <b>hora de Perú</b>. Mueve lo mismo que <code>.rate</code>: un GM puede cambiarlo a mano y manda hasta la próxima franja. El x2 de una sala se multiplica encima.${ro ? ' <b>Sólo un ADMIN lo cambia.</b>' : ''}</p>
+      <p class="jc-nota">${ic('info', 's14')} EXP y RCoin multiplicados <b>solos</b>, por horario, en <b>hora de Perú</b>. Mueve lo mismo que <code>.rate</code>: un GM puede cambiarlo a mano y manda hasta la próxima franja. El x2 de una sala se multiplica encima.${ro ? ' <b>Para cambiarlo hace falta el permiso «Eventos x2», que asigna un ADMIN.</b>' : ''}</p>
       <div class="hb-barra">
         <label class="lc-check"><input type="checkbox" data-jc="hb-activo"${H.activo ? ' checked' : ''}${dis(ro)}><span><b>Activo</b><span>Si se apaga, no corre ningún Bonus Time.</span></span></label>
         <label class="jc-unid"><span>Multiplicador ×</span><input type="number" class="lc-num" min="1" max="10" step="0.5" data-jc="hb-x" value="${H.x}"${dis(ro)}></label>
@@ -1811,7 +1813,7 @@ function previaHorario(J) {
 }
 function accionHB(J, a) {
   const k = a.dataset.accion, H = J.borr.horario_bonus;
-  if (!H || !J.d.es_admin) return;
+  if (!H || !hbPuede(J)) return;
   if (k === 'jc-hb-pincel') { J.hb.pincel = a.dataset.q || ''; pintarCuerpoJ(`[data-accion="jc-hb-pincel"][data-q="${J.hb.pincel}"]`); return; }
   if (k === 'jc-hb-celda') {
     const d = a.dataset.d, h = Number(a.dataset.h), G = J.hb.G;
@@ -1835,7 +1837,7 @@ function accionHB(J, a) {
 }
 function cambioHB(J, el, final) {
   const H = J.borr.horario_bonus, k = el.dataset.jc;
-  if (!H || !J.d.es_admin) return;
+  if (!H || !hbPuede(J)) return;
   if (k === 'hb-activo') { H.activo = !!el.checked; pintarCuerpoJ('[data-jc="hb-activo"]'); }
   else if (k === 'hb-x') {
     if (el.value === '' && !final) return;

@@ -36,7 +36,8 @@ QUIÉN PUEDE
 ★ 05-dic: el HORARIO BONUS (`horario_bonus`, la pestaña «Eventos x2»). Eñeños: «el horario del bonus deberá ser seteable
   desde el Coordinador». En el juego es `horario_bonus.py` (EXP x2 / RCoin x2 solos, por franjas, hora de Perú) detrás
   de la misma `/api/interno/contenido`. Viaja {activo, x, dias: {lunes: [[desde, hasta, exp|rcoin|ambos], …]}} o la
-  palabra "fabrica" (vuelve al horario de fábrica de `ajustes.py`). ⛔ Sólo ADMIN: mueve EXP y RCoin de TODO el server.
+  palabra "fabrica" (vuelve al horario de fábrica de `ajustes.py`). ⛔ Mueve EXP y RCoin de TODO el server: lo guarda un
+  ADMIN o el moderador de ese juego con el permiso asignable «horario_bonus» (`gestion.ASIGNABLES`, ★ 05-dic).
   Un server sin el horario contesta 404: «el horario bonus no está en este server».
 """
 import hashlib
@@ -130,6 +131,16 @@ def puede_editar(P, viewer, jid):
     return mios is not None and jid in mios
 
 
+def puede_horario(P, viewer, jid):
+    """★ 05-dic: ¿puede cambiar el horario bonus de ese juego? ADMIN siempre; un moderador con el permiso asignado."""
+    if P.rol_de(viewer) == "admin":
+        return True
+    if not puede_editar(P, viewer, jid):
+        return False
+    from . import gestion as GE
+    return "horario_bonus" in GE.permisos(P, viewer, jid).get("acciones", ())
+
+
 def _quien(P, viewer):
     return "coordinador:" + (P._login_de(viewer) or f"uid {viewer}")
 
@@ -156,7 +167,7 @@ def leer(CO, P, viewer, jid, entorno, ahora):
         return 404, {"error": "Ese juego no existe o no está asignado a su cuenta."}
     pase = _pase(CO, P, jid, entorno)
     out = {"juego": jid, "entorno": entorno, "pase": pase, "puede_editar": puede_editar(P, viewer, jid),
-           "es_admin": P.rol_de(viewer) == "admin", "lanzamiento": _lanzamiento(CO, P, jid, ahora),
+           "es_admin": P.rol_de(viewer) == "admin", "puede_horario": puede_horario(P, viewer, jid), "lanzamiento": _lanzamiento(CO, P, jid, ahora),
            "servidor": None, "sin_servidor": None}
     out["pagina_local"] = entorno == "live" and not fuentes().get(pase)
     if not pase:
@@ -251,8 +262,9 @@ def guardar(CO, P, viewer, d, ahora):
         return guardar_lanzamiento(CO, P, viewer, jid, d.get("valor"), ahora)
     if clave not in CLAVES_JUEGO:
         return 400, {"error": "clave: " + " · ".join(CLAVES_JUEGO + ("lanzamiento",))}
-    if clave == "horario_bonus" and P.rol_de(viewer) != "admin":           # ★ 05-dic: mueve la economía de todos
-        return 403, {"error": "El horario bonus (EXP y RCoin x2 de todo el server) lo cambia sólo un ADMIN."}
+    if clave == "horario_bonus" and not puede_horario(P, viewer, jid):     # ★ 05-dic: mueve la economía de todos
+        return 403, {"error": "Para cambiar el horario bonus (EXP y RCoin de todo el server) hace falta el permiso "
+                              "«Eventos x2», que asigna un ADMIN."}
     pase = _pase(CO, P, jid, entorno)
     if not pase:
         return 404, {"error": "Ese juego no tiene ese servidor."}
