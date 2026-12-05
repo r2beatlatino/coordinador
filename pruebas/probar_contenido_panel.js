@@ -136,5 +136,44 @@ run(`
   ok(run(`!edLucky(J4).includes('jc-lk-agregar') && !edRopa(J4).includes('jc-rr-agregar') && !edMayor(J4).includes('jc-rm-quitar')
        && edLucky(J4).includes(' disabled')`), '⟲ quien sólo mira no ve botones para cambiar nada');
 
+  console.log('7 · ★ 05-dic Eventos x2 (el horario bonus)');
+  run(`var HBS = () => Object.assign(SERVIDOR(), {horario_bonus_hay: true, horario_bonus: {activo: true, x: 2, de_fabrica: true,
+         ahora: {exp: 2, coin: 1}, hora: 'lunes 20:30', horas: {}, dias: {lunes: [['20:00', '22:00', 'ambos'], [22, 23, 'exp']],
+         sabado: [[0, 2, 'rcoin']], domingo: [['08:30', '09:00', 'exp']]}}});
+       var H = nuevoJc({servidor: HBS(), puede_editar: true, es_admin: true}, 'r2beat2013', 'live'); S.jc = H; H.tab = 'horario_bonus';`);
+  ok(run(`tabsC(H).join() === 'asistencia,ruleta,lucky_star,horario_bonus,tira' && !tabsC(J).includes('horario_bonus')`),
+    'la pestaña «Eventos x2» aparece sólo si el server tiene el horario');
+  ok(run(`JSON.stringify(H.borr.horario_bonus.dias.lunes) === '[[20,22,"ambos"],[22,23,"exp"]]' && H.hb.G.lunes[21] === 'ambos'
+       && H.hb.G.sabado[1] === 'rcoin' && !suciasJc(H).length`), 'la grilla se arma de las franjas («20:00» = 20) y nada queda sin publicar');
+  ok(run(`H.hb.medias && H.hb.G.domingo[8] === 'exp' && /medias horas/.test(edHorario(H))`),
+    'una media hora (8:30) se muestra entera y lo avisa');
+  ok(run(`hbHoras(H.hb.G).e === 4 && hbHoras(H.hb.G).c === 4 && hbHoras(H.hb.G).a === 6`), 'las horas por semana: EXP 4 · RCoin 4 · con algún bonus 6');
+  run(`accionJc({dataset: {accion: 'jc-hb-pincel', q: 'rcoin'}}); accionJc({dataset: {accion: 'jc-hb-celda', d: 'martes', h: '10'}});
+       accionJc({dataset: {accion: 'jc-hb-celda', d: 'martes', h: '11'}});`);
+  ok(run(`JSON.stringify(H.borr.horario_bonus.dias.martes) === '[[10,12,"rcoin"]]' && suciasJc(H).includes('horario_bonus')`),
+    'pintar dos horas seguidas hace UNA franja 10–12 y queda sin publicar');
+  run(`accionJc({dataset: {accion: 'jc-hb-celda', d: 'martes', h: '10'}});`);
+  ok(run(`JSON.stringify(H.borr.horario_bonus.dias.martes) === '[[11,12,"rcoin"]]'`), '⟲ tocarla con el mismo pincel la borra');
+  run(`cambioJc({dataset: {jc: 'hb-x'}, value: '2.7', type: 'number'}, true);`);
+  ok(run(`H.borr.horario_bonus.x === 2.5 && errNuevo(H, 'horario_bonus') === null`), 'el multiplicador va de a medio (2,7 → 2,5)');
+  run(`cambioJc({dataset: {jc: 'hb-x'}, value: '50', type: 'number'}, true);`);
+  ok(run(`H.borr.horario_bonus.x === 10`), '⟲ y no pasa de ×10 (el tope de .rate)');
+  ok(run(`previaHorario(H).includes('Ahora</b> (lunes 20:30): EXP ×2 · RCoin normal')`), 'la vista previa dice qué toca ahora');
+  run(`proxima = (ruta, c) => ({ok: true, d: Object.assign(HBS(), {ok: true})}); pedidos = []; publicarJ();`);
+  await run('pendiente');
+  const hb = run(`pedidos.filter(x => x.ruta === 'contenido' && x.cuerpo.clave === 'horario_bonus').map(x => x.cuerpo.valor)[0]`);
+  ok(hb && hb.x === 10 && JSON.stringify(hb.dias.martes) === '[[11,12,"rcoin"]]' && !('ahora' in hb) && !('de_fabrica' in hb),
+    'publicar manda {activo, x, dias} y nada de lo que el GET agrega');
+  run(`pedidos = []; accionJc({dataset: {accion: 'jc-hb-fabrica'}});`);
+  await run('pendiente');
+  ok(run(`pedidos.length === 1 && pedidos[0].cuerpo.valor === 'fabrica'`), '«Volver al de fábrica» manda "fabrica"');
+  run(`var H2 = nuevoJc({servidor: HBS(), puede_editar: true, es_admin: false}, 'r2beat2013', 'live'); S.jc = H2;
+       accionJc({dataset: {accion: 'jc-hb-celda', d: 'martes', h: '3'}});`);
+  ok(run(`!puedeJc(H2, 'horario_bonus') && !H2.hb.G.martes[3] && !edHorario(H2).includes('jc-hb-fabrica')
+       && !edHorario(H2).includes('jc-hb-pincel') && edHorario(H2).includes(' disabled')`),
+    '⟲ un moderador lo ve pero no lo cambia (sólo ADMIN)');
+  run(`var H3 = nuevoJc({servidor: Object.assign(HBS(), {horario_bonus_hay: false, horario_bonus: null}), puede_editar: true, es_admin: true}, 'r2beat2013', 'live');`);
+  ok(run(`!tabsC(H3).includes('horario_bonus') && !H3.borr.horario_bonus`), '⟲ un server sin horario: no hay pestaña');
+
   process.stdout.write(`\n✔ probar_contenido_panel: ${controles} controles, 0 fallas\n`);
 })().catch(e => { process.stdout.write(`\n✘ ${e.message}\n`); process.exit(1); });

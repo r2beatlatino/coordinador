@@ -32,6 +32,12 @@ QUIÉN PUEDE
   Viajan por la misma `/api/interno/contenido`. Al guardar (y en la previa) se pasan SÓLO los campos que el juego edita
   (`CAMPOS_PIEZA`): lo que el GET agrega para mirar (nombres, porcentajes) no vuelve. `fuera` del premio mayor va de
   vuelta tal cual. Un server sin Lucky Star contesta 404 a esa clave: «la Lucky Star no está en este server».
+
+★ 05-dic: el HORARIO BONUS (`horario_bonus`, la pestaña «Eventos x2»). Eñeños: «el horario del bonus deberá ser seteable
+  desde el Coordinador». En el juego es `horario_bonus.py` (EXP x2 / RCoin x2 solos, por franjas, hora de Perú) detrás
+  de la misma `/api/interno/contenido`. Viaja {activo, x, dias: {lunes: [[desde, hasta, exp|rcoin|ambos], …]}} o la
+  palabra "fabrica" (vuelve al horario de fábrica de `ajustes.py`). ⛔ Sólo ADMIN: mueve EXP y RCoin de TODO el server.
+  Un server sin el horario contesta 404: «el horario bonus no está en este server».
 """
 import hashlib
 import json
@@ -46,7 +52,7 @@ from . import lanzamientos as LZ
 TIMEOUT = 8
 NOVEDADES_FUENTE_DEFECTO = "r2beat2013"
 NOTICIAS_GENERAL = "general"
-CLAVES_JUEGO = ("asistencia", "ruleta", "tira", "ruleta_ropa", "ruleta_mayor", "lucky_star")
+CLAVES_JUEGO = ("asistencia", "ruleta", "tira", "ruleta_ropa", "ruleta_mayor", "lucky_star", "horario_bonus")
 # ★ 02-dic: lo que el Coordinador manda de cada pieza (el resto lo agrega el GET para mirar, y no vuelve)
 CAMPOS_PIEZA = {
     "ruleta_ropa": ("item", "sexo", "nombre", "nivel"),
@@ -55,6 +61,9 @@ CAMPOS_PIEZA = {
 }
 LUCKY_NIVELES = ("bronce", "plata", "oro")
 SIN_LUCKY = "La Lucky Star no está en este server."
+SIN_HORARIO = "El horario bonus no está en este server."
+HB_DIAS = ("lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo")
+HB_QUE = ("exp", "rcoin", "ambos")
 _PERU = timezone(timedelta(hours=-5))
 _lanz_lock = threading.Lock()
 
@@ -161,7 +170,8 @@ def leer(CO, P, viewer, jid, entorno, ahora):
             out["servidor"] = {k: d.get(k) for k in ("cambiado", "asistencia", "asistencia_mes", "ruleta",
                                                       "ruleta_resumen", "ruleta_mayor_total", "tira",
                                                       "tira_texto_max", "tira_total_max",
-                                                      "ruleta_ropa", "ruleta_mayor", "lucky_star")}
+                                                      "ruleta_ropa", "ruleta_mayor", "lucky_star",
+                                                      "horario_bonus", "horario_bonus_hay")}
     except SinFuente as e:
         out["sin_servidor"] = str(e)
     return 200, out
@@ -181,6 +191,8 @@ def _piezas(clave, lista, donde):
 def limpiar(clave, valor):
     """-> el valor con SÓLO lo que el juego edita (★ 02-dic). ValueError si la forma no sirve (no viaja nada).
     Las claves viejas pasan tal cual: las valida el juego."""
+    if clave == "horario_bonus":
+        return limpiar_horario(valor)
     if clave not in CAMPOS_PIEZA:
         return valor
     if not isinstance(valor, dict):
@@ -193,6 +205,30 @@ def limpiar(clave, valor):
     return out
 
 
+def limpiar_horario(valor):
+    """★ 05-dic: el horario bonus con SÓLO {activo, x, dias} (o "fabrica"). La validación de verdad la hace el juego
+    (`horario_bonus.validar`: franjas que no se pisan, de 0 a 24, x1..el tope de `.rate`)."""
+    if valor == "fabrica" or (isinstance(valor, dict) and valor.get("fabrica") is True):
+        return "fabrica"
+    if not isinstance(valor, dict) or not isinstance(valor.get("dias"), dict):
+        raise ValueError("horario bonus: mal armado.")
+    try:
+        x = float(valor.get("x", 2))
+    except (TypeError, ValueError):
+        raise ValueError("horario bonus: el multiplicador no es un número.") from None
+    dias = {}
+    for d, franjas in valor["dias"].items():
+        if d not in HB_DIAS or not isinstance(franjas, list):
+            raise ValueError(f"horario bonus: día desconocido {d!r}.")
+        fs = []
+        for f in franjas:
+            if not isinstance(f, (list, tuple)) or len(f) < 3 or f[2] not in HB_QUE:
+                raise ValueError(f"horario bonus: una franja del {d} está mal armada.")
+            fs.append([f[0], f[1], f[2]])
+        dias[d] = fs
+    return {"activo": bool(valor.get("activo", True)), "x": x, "dias": dias}
+
+
 def _al_juego(pase, ruta, clave, cuerpo):
     """POST al juego; un 404 a la Lucky Star es «no está en este server», no «sin contenido»."""
     try:
@@ -200,6 +236,8 @@ def _al_juego(pase, ruta, clave, cuerpo):
     except SinFuente as e:
         if clave == "lucky_star" and e.codigo == 404:
             return 404, {"error": SIN_LUCKY, "sin_lucky": True}
+        if clave == "horario_bonus" and e.codigo == 404:
+            return 404, {"error": SIN_HORARIO, "sin_horario": True}
         return 503, {"error": str(e)}
 
 
@@ -213,6 +251,8 @@ def guardar(CO, P, viewer, d, ahora):
         return guardar_lanzamiento(CO, P, viewer, jid, d.get("valor"), ahora)
     if clave not in CLAVES_JUEGO:
         return 400, {"error": "clave: " + " · ".join(CLAVES_JUEGO + ("lanzamiento",))}
+    if clave == "horario_bonus" and P.rol_de(viewer) != "admin":           # ★ 05-dic: mueve la economía de todos
+        return 403, {"error": "El horario bonus (EXP y RCoin x2 de todo el server) lo cambia sólo un ADMIN."}
     pase = _pase(CO, P, jid, entorno)
     if not pase:
         return 404, {"error": "Ese juego no tiene ese servidor."}

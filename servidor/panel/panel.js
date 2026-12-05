@@ -768,6 +768,7 @@ function nuevoJc(d, jid, env) {
     if (s.ruleta_ropa) J.borr.ruleta_ropa = ponerRopa(J, s.ruleta_ropa);
     if (s.ruleta_mayor) J.borr.ruleta_mayor = ponerMayor(J, s.ruleta_mayor);
     if (s.lucky_star) J.borr.lucky_star = ponerLucky(J, s.lucky_star);
+    if (s.horario_bonus) J.borr.horario_bonus = ponerHB(J, s.horario_bonus);      // ★ 05-dic Eventos x2
   }
   if (d.lanzamiento) J.borr.lanzamiento = { desde_peru: d.lanzamiento.desde_peru, etiqueta: d.lanzamiento.etiqueta || '' };
   Object.keys(J.borr).forEach(k => { J.orig[k] = ser(J.borr[k]); });
@@ -793,9 +794,9 @@ function nombresDe(J, mes) {
   if (!mes) return;
   mes.dias.forEach(x => [...(x.premios || []), ...(x.si_no || [])].forEach(p => { if (p.item != null && p.nombre) J.nombres[p.item] = p.nombre; }));
 }
-const tabsC = J => [...(J.d.pagina_local ? ['pagina'] : []), ...(J.d.servidor ? ['asistencia', 'ruleta', 'lucky_star', 'tira'] : []), ...(J.d.lanzamiento ? ['lanzamiento'] : [])];
+const tabsC = J => [...(J.d.pagina_local ? ['pagina'] : []), ...(J.d.servidor ? ['asistencia', 'ruleta', 'lucky_star', ...(J.d.servidor.horario_bonus ? ['horario_bonus'] : []), 'tira'] : []), ...(J.d.lanzamiento ? ['lanzamiento'] : [])];
 const tabsJc = J => [...(J.g && J.g.ok ? ['resumen', 'personas', ...(tieneSeg(J) ? ['seguridad'] : []), ...(tieneCup(J) ? ['cupones'] : []), ...(tieneGmn(J) ? ['gmnpc'] : [])] : []), ...(J.t ? ['torneos'] : []), ...tabsC(J)];      // ★ fase C: la gestión, primero (★ y los torneos)
-const puedeJc = (J, k) => (k === 'resumen' || k === 'personas' || k === 'seguridad' || k === 'cupones' || k === 'gmnpc' ? false : k === 'lanzamiento' ? !!J.d.es_admin : !!J.d.puede_editar);
+const puedeJc = (J, k) => (k === 'resumen' || k === 'personas' || k === 'seguridad' || k === 'cupones' || k === 'gmnpc' ? false : k === 'lanzamiento' || k === 'horario_bonus' ? !!J.d.es_admin : !!J.d.puede_editar);
 const suciasJc = J => Object.keys(J.borr).filter(k => puedeJc(J, k) && ser(J.borr[k]) !== J.orig[k]);
 const juegoCat = jid => S.catalogo.find(x => x.id === jid) || S.juegos.find(x => x.id === jid) || { id: jid, nombre: jid, color: '' };
 const envTxt = env => ENV_TXT[env] || 'PROD';
@@ -918,13 +919,13 @@ function pintarCuerpoJ(foco) {
     if (foco) { const f = $(foco); if (f) f.focus(); } else if (J.tab === 'personas' && !J.sel) { const f = $('#gBusq'); if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); } }
     return;
   }
-  const ed = { pagina: edPagina, asistencia: edAsistencia, ruleta: edRuleta, lucky_star: edLucky, tira: edTira, lanzamiento: edLanz }[J.tab](J);
+  const ed = { pagina: edPagina, asistencia: edAsistencia, ruleta: edRuleta, lucky_star: edLucky, horario_bonus: edHorario, tira: edTira, lanzamiento: edLanz }[J.tab](J);
   c.innerHTML = `<div class="lc-grid" role="tabpanel" aria-labelledby="jcTab-${J.tab}"><div class="lc-ed">${ed}</div>
     <aside class="lc-previa" aria-label="Vista previa"><div class="lc-previa-cab">${ic('eye', 's14')}Así lo ve el jugador <span class="etq-env ${J.env === 'test' ? 'test' : 'live'}">${envTxt(J.env)}</span></div><div id="jcPrevia">${previaJ(J)}</div></aside></div>`;
   if (foco) { const f = $(foco); if (f) f.focus(); }
   tic();
 }
-const previaJ = J => ({ pagina: previaPagina, asistencia: previaAsis, ruleta: previaRuleta, lucky_star: previaLucky, tira: previaTira, lanzamiento: previaLanz }[J.tab](J));
+const previaJ = J => ({ pagina: previaPagina, asistencia: previaAsis, ruleta: previaRuleta, lucky_star: previaLucky, horario_bonus: previaHorario, tira: previaTira, lanzamiento: previaLanz }[J.tab](J));
 function pintarPreviaJ() { const J = S.jc, p = $('#jcPrevia'); if (J && p && !esG(J.tab)) { p.innerHTML = previaJ(J); tic(); } }
 function cambioJ() { pintarAccJ(); pintarPreviaJ(); }
 
@@ -1615,6 +1616,7 @@ function errNuevo(J, k) {
     const m = v.piezas.findIndex(p => !p.item || !String(p.nombre || '').trim() || !p.tipo);
     return m >= 0 ? `Al premio mayor ${m + 1} le falta el ítem, el nombre o el tipo.` : null;
   }
+  if (k === 'horario_bonus') return v.x >= 1 && v.x <= 10 ? null : 'El multiplicador va de ×1 a ×10.';      // ★ 05-dic
   if (k === 'lucky_star') {
     for (const [n, , t] of LK_NIVELES) {
       for (let i = 0; i < v[n].length; i++) {
@@ -1728,6 +1730,120 @@ function cambioNuevo(J, el, final) {
     if (campo === 'chance') actualizarLk(J, t);
   }
   programarPreviaClave('lucky_star'); cambioJ();
+}
+
+/* ══════════════ ★ 05-dic · EVENTOS x2 — el HORARIO BONUS (EXP x2 / RCoin x2 solos, por franjas, hora de Perú) ══════════════
+   Eñeños: «el horario del bonus deberá ser seteable desde el Coordinador». En el juego es `horario_bonus.py` (el PR #49):
+   mueve las mismas perillas que `.rate`. La grilla de la semana, como la pestaña «Eventos x2» del tablero del juego: cada
+   hora es nada · EXP · RCoin · ambos y se pinta con el pincel elegido. Viaja en franjas {activo, x, dias: {lunes: [[desde,
+   hasta, qué]]}}; «Volver al de fábrica» manda "fabrica". ⛔ Sólo ADMIN: mueve la economía de todo el server. */
+CLAVES_NUEVAS.push('horario_bonus');
+JC_TABS.horario_bonus = ['Eventos x2', 'clock'];
+const HB_DIAS = [['lunes', 'Lun', 'lunes'], ['martes', 'Mar', 'martes'], ['miercoles', 'Mié', 'miércoles'], ['jueves', 'Jue', 'jueves'],
+                 ['viernes', 'Vie', 'viernes'], ['sabado', 'Sáb', 'sábado'], ['domingo', 'Dom', 'domingo']];
+const HB_QUE = [['exp', 'EXP'], ['rcoin', 'RCoin'], ['ambos', 'Ambos'], ['', 'Borrar']];
+const hbTxt = q => (q === 'exp' ? 'EXP' : q === 'rcoin' ? 'RCoin' : q === 'ambos' ? 'Ambos' : '');
+const hbMin = h => { if (typeof h === 'string') { const [a, b] = h.split(':'); return Number(a) * 60 + Number(b || 0); } return Math.round(Number(h) * 60); };
+/* el estado del juego → la grilla (J.hb) y el borrador en franjas (siempre armado desde la grilla: así no hay «cambios» falsos) */
+function ponerHB(J, e) {
+  const G = {}; let medias = false;
+  HB_DIAS.forEach(([d]) => {
+    G[d] = Array(24).fill('');
+    ((e && e.dias && e.dias[d]) || []).forEach(f => {
+      const a = hbMin(f[0]), b = hbMin(f[1]);
+      if (a % 60 || b % 60) medias = true;
+      for (let h = Math.floor(a / 60); h < Math.ceil(b / 60) && h < 24; h++) G[d][h] = f[2];
+    });
+  });
+  J.hb = { G, medias, pincel: (J.hb && J.hb.pincel) || 'ambos' };
+  return { activo: e ? e.activo !== false : true, x: e && e.x ? Number(e.x) : 2, dias: hbFranjas(G) };
+}
+function hbFranjas(G) {
+  const out = {};
+  HB_DIAS.forEach(([d]) => {
+    const fs = []; let h = 0;
+    while (h < 24) { const q = G[d][h]; if (!q) { h++; continue; } let f = h; while (f < 24 && G[d][f] === q) f++; fs.push([h, f, q]); h = f; }
+    out[d] = fs;
+  });
+  return out;
+}
+function hbHoras(G) {
+  let e = 0, c = 0, a = 0;
+  HB_DIAS.forEach(([d]) => G[d].forEach(q => { if (q) a++; if (q === 'exp' || q === 'ambos') e++; if (q === 'rcoin' || q === 'ambos') c++; }));
+  return { e, c, a };
+}
+function edHorario(J) {
+  const H = J.borr.horario_bonus, s = J.d.servidor || {}, e = s.horario_bonus || {};
+  if (!H) return `<section class="caja" style="max-width:640px">${vacio('El horario bonus no está en este server', `El servidor ${envTxt(J.env)} de este juego todavía no tiene el horario bonus. Cuando lo tenga, se edita aquí.`)}</section>`;
+  const ro = !J.d.es_admin, G = J.hb.G, hs = hbHoras(G);
+  const origen = e.de_fabrica ? 'Rige el horario de fábrica.' : `Cambiado por ${esc(e.por || 'alguien')} · ${esc(e.cuando || '')}`;
+  const cab = `<tr><th scope="col">Hora</th>${HB_DIAS.map(([, c]) => `<th scope="col">${c}</th>`).join('')}</tr>`;
+  const filas = Array.from({ length: 24 }, (_, h) => `<tr><th scope="row">${dos(h)}:00</th>${HB_DIAS.map(([d, , nom]) => {
+    const q = G[d][h], t = (HB_QUE.find(x => x[0] === q) || ['', 'sin bonus'])[1];
+    return `<td><button type="button" class="hb-c hb-${q || 'no'}" data-accion="jc-hb-celda" data-d="${d}" data-h="${h}" aria-label="${nom} ${dos(h)}:00: ${q ? t : 'sin bonus'}"${dis(ro)}>${hbTxt(q)}</button></td>`;
+  }).join('')}</tr>`).join('');
+  return `<section class="caja"><div class="caja-cab"><h3>${ic('clock', 's16')}Eventos x2 · Bonus Time</h3><span class="sub">${origen}</span></div>
+    <div class="caja-cuerpo">
+      <p class="jc-nota">${ic('info', 's14')} EXP y RCoin multiplicados <b>solos</b>, por horario, en <b>hora de Perú</b>. Mueve lo mismo que <code>.rate</code>: un GM puede cambiarlo a mano y manda hasta la próxima franja. El x2 de una sala se multiplica encima.${ro ? ' <b>Sólo un ADMIN lo cambia.</b>' : ''}</p>
+      <div class="hb-barra">
+        <label class="lc-check"><input type="checkbox" data-jc="hb-activo"${H.activo ? ' checked' : ''}${dis(ro)}><span><b>Activo</b><span>Si se apaga, no corre ningún Bonus Time.</span></span></label>
+        <label class="jc-unid"><span>Multiplicador ×</span><input type="number" class="lc-num" min="1" max="10" step="0.5" data-jc="hb-x" value="${H.x}"${dis(ro)}></label>
+        ${ro ? '' : `<span class="hb-pinceles" role="group" aria-label="Pincel">${HB_QUE.map(([q, t]) => `<button type="button" class="btn chico ${J.hb.pincel === q ? '' : 'fantasma'} hb-p hb-${q || 'no'}" data-accion="jc-hb-pincel" data-q="${q}" aria-pressed="${J.hb.pincel === q}">${t}</button>`).join('')}</span>`}
+      </div>
+      <p class="sub">Por semana: <b>${hs.e} h</b> de EXP ×${H.x} · <b>${hs.c} h</b> de RCoin ×${H.x} · <b>${hs.a} h</b> con algún bonus${H.activo ? '' : ' · <b>APAGADO</b>: no corre ninguno'}</p>
+      ${J.hb.medias ? `<p class="jc-nota">${ic('alert', 's14')} El horario guardado tiene medias horas: aquí se ven por hora entera y al publicar se redondean.</p>` : ''}
+      <div class="hb-grilla"><table>${cab}${filas}</table></div>
+      ${ro ? '' : `<p><button type="button" class="btn fantasma chico" data-accion="jc-hb-fabrica">${ic('refresh', 's14')}Volver al horario de fábrica</button></p>`}
+    </div>
+    <div id="err-horario_bonus">${errBox(J.err.horario_bonus)}</div></section>`;
+}
+function previaHorario(J) {
+  const H = J.borr.horario_bonus, e = (J.d.servidor || {}).horario_bonus || {};
+  if (!H) return '<div class="lp-vacia">Este server no tiene horario bonus.</div>';
+  const a = e.ahora || {}, x = v => (v && v > 1 ? `×${v}` : 'normal');
+  const ahora = `<p><b>Ahora</b> (${esc(e.hora || 'hora de Perú')}): EXP ${x(a.exp)} · RCoin ${x(a.coin)}</p>`;
+  if (!H.activo) return ahora + '<p><b>Apagado</b>: no hay Bonus Time.</p>';
+  const nom = { exp: 'EXP', rcoin: 'RCoin', ambos: 'EXP y RCoin' };
+  return ahora + HB_DIAS.map(([d, , n]) => {
+    const fs = H.dias[d] || [];
+    return `<p><b>${n[0].toUpperCase() + n.slice(1)}</b>: ${fs.length ? fs.map(f => `${dos(f[0])}–${dos(f[1])} ${nom[f[2]]} ×${H.x}`).join(' · ') : '—'}</p>`;
+  }).join('');
+}
+function accionHB(J, a) {
+  const k = a.dataset.accion, H = J.borr.horario_bonus;
+  if (!H || !J.d.es_admin) return;
+  if (k === 'jc-hb-pincel') { J.hb.pincel = a.dataset.q || ''; pintarCuerpoJ(`[data-accion="jc-hb-pincel"][data-q="${J.hb.pincel}"]`); return; }
+  if (k === 'jc-hb-celda') {
+    const d = a.dataset.d, h = Number(a.dataset.h), G = J.hb.G;
+    if (!G[d] || !(h >= 0 && h < 24)) return;
+    G[d][h] = G[d][h] === J.hb.pincel ? '' : J.hb.pincel;      // tocar con el mismo pincel la borra
+    H.dias = hbFranjas(G);
+    pintarCuerpoJ(`[data-accion="jc-hb-celda"][data-d="${d}"][data-h="${h}"]`);
+    programarPreviaClave('horario_bonus'); cambioJ(); return;
+  }
+  if (k === 'jc-hb-fabrica') {
+    confirmar({ titulo: '¿Volver al horario de fábrica?', icono: 'refresh', ok: 'Volver al de fábrica',
+      txt: `Se borra el horario guardado y rige el de fábrica, ya mismo, en ${J.env === 'test' ? 'el servidor de prueba' : 'el servidor de los jugadores'}.`,
+      alAceptar: async () => {
+        const r = await api('contenido', { juego: J.jid, entorno: J.env, clave: 'horario_bonus', valor: 'fabrica' });
+        if (S.jc !== J) return;
+        if (!r.ok) { J.err.horario_bonus = (r.d && (r.d.error || r.d.texto)) || `Error ${r.status}`; pintarCuerpoJ(); return; }
+        refrescarClave(J, 'horario_bonus', r.d); pintarJ();
+        toast({ t: 'Horario bonus: el de fábrica', sub: 'Quedó en la auditoría.', tipo: J.env === 'test' ? 'test' : 'ok' });
+      } });
+  }
+}
+function cambioHB(J, el, final) {
+  const H = J.borr.horario_bonus, k = el.dataset.jc;
+  if (!H || !J.d.es_admin) return;
+  if (k === 'hb-activo') { H.activo = !!el.checked; pintarCuerpoJ('[data-jc="hb-activo"]'); }
+  else if (k === 'hb-x') {
+    if (el.value === '' && !final) return;
+    let n = Math.round((Number(el.value) || 2) * 2) / 2; n = Math.max(1, Math.min(10, n));
+    if (final && String(n) !== String(el.value)) el.value = n;
+    H.x = n;
+  }
+  programarPreviaClave('horario_bonus'); cambioJ();
 }
 
 /* ══════════════ TIRA (los avisos del lobby) ══════════════ */
@@ -1878,6 +1994,7 @@ function refrescarClave(J, k, d) {
     if (k === 'ruleta_ropa' && d.ruleta_ropa) { s.ruleta_ropa = d.ruleta_ropa; J.borr.ruleta_ropa = ponerRopa(J, d.ruleta_ropa); J.rrPegarInf = ''; }
     if (k === 'ruleta_mayor' && d.ruleta_mayor) { s.ruleta_mayor = d.ruleta_mayor; J.borr.ruleta_mayor = ponerMayor(J, d.ruleta_mayor); }
     if (k === 'lucky_star' && d.lucky_star) { s.lucky_star = d.lucky_star; J.borr.lucky_star = ponerLucky(J, d.lucky_star); }
+    if (k === 'horario_bonus' && d.horario_bonus) { s.horario_bonus = d.horario_bonus; J.borr.horario_bonus = ponerHB(J, d.horario_bonus); }
   }
   J.orig[k] = ser(J.borr[k]);
 }
@@ -1889,6 +2006,7 @@ function descartarJ() {
       suciasJc(J).forEach(k => {
         J.err[k] = null;
         if (k === 'asistencia') { ponerAsis(J, s.asistencia, s.asistencia_mes); J.alcance = null; } else if (k === 'tira') ponerTira(J, s.tira);
+        else if (k === 'horario_bonus') J.borr.horario_bonus = ponerHB(J, s.horario_bonus);      // (la grilla también)
         else J.borr[k] = JSON.parse(J.orig[k]);
       });
       J.rrPegarInf = '';
@@ -1912,6 +2030,7 @@ function accionJc(a) {
   if (k === 'jc-rr-sexo') { J.rrSexo = Number(a.dataset.v) === 2 ? 2 : 1; J.rrPegarInf = ''; pintarCuerpoJ(`[data-accion="jc-rr-sexo"][data-v="${J.rrSexo}"]`); return; }
   if (!puedeJc(J, J.tab)) return;
   if (k.startsWith('jc-rr-') || k.startsWith('jc-rm-') || k.startsWith('jc-lk-')) return accionNuevo(J, a);      // ★ 02-dic
+  if (k.startsWith('jc-hb-')) return accionHB(J, a);      // ★ 05-dic Eventos x2
   const A = J.borr.asistencia, R = J.borr.ruleta, T = J.borr.tira;
   switch (k) {
     case 'jc-p-tipo': { const { r } = reglaActual(J); if (!r) return; r.premios[i] = a.dataset.t === 'rcoin' ? { rcoin: 1000 } : { item: 0, cant: 1 }; repintarDia(J); if (a.dataset.t === 'item') abrirBuscarItem($(`[data-accion="jc-p-buscar"][data-i="${i}"]`), i); else programarPreviaAsis(); break; }
@@ -1967,6 +2086,7 @@ function cambioJc(el, final) {
   }
   const A = J.borr.asistencia, R = J.borr.ruleta, T = J.borr.tira;
   if (k.startsWith('rr-') || k.startsWith('rm-') || k.startsWith('lk-')) return cambioNuevo(J, el, final);      // ★ 02-dic
+  if (k.startsWith('hb-')) return cambioHB(J, el, final);      // ★ 05-dic Eventos x2
   const num = (a, b) => { if (v === '' && !final) return null; const n = entre(v, a, b); if (final && String(n) !== String(el.value)) el.value = n; return n; };
   switch (k) {
     case 'as-activa': A.activa = v; pintarCuerpoJ('[data-jc="as-activa"]'); break;
