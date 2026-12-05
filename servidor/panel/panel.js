@@ -3753,12 +3753,132 @@ function formItem(J, f) {
   });
 }
 
+/* ══════════════ ★ 04-dic · «DAR UN ÍTEM» A TODOS — Eñeños: «quisiera que fuera un "dar un ítem" global» · «que la
+   condición sea a los jugadores que han estado activos hasta 1 mes antes». Sólo ADMIN (`item/dar_todos`). El juego
+   (`regalo_global.py`) lo hace en un hilo y contesta enseguida: acá se mira el avance cada 2 s. Uno a la vez; uno
+   cortado (el server se reinició a la mitad) se REANUDA sin darle dos veces a nadie. ══ */
+function formItemTodos(J) {
+  let elegido = null, activos = 30, cuenta = null, nq = 0, reloj = null, sondeo = null, seguro = false;
+  const pn = abrirCapa(`<div class="modal ancho" role="dialog" aria-modal="true" aria-labelledby="itTTit">
+    <div class="modal-cab"><span class="ic" style="background:rgba(243,38,134,.12);color:var(--pink)">${ic('gift', 's20')}</span><div><h2 id="itTTit">Dar un ítem a todos</h2><p>A cada personaje activo, como «Dar un ítem»: al conectado le llega en vivo y al resto le queda en el inventario. No le llega a baneados ni a cuentas GM NPC.</p></div></div>
+    <div class="modal-cuerpo" style="display:flex;flex-direction:column;gap:14px" id="itTCuerpo">
+      <div id="itTEstado"></div>
+      <div id="itTSel"><label class="campo">${ic('search', 's16')}<span class="sr">Buscar ítem</span><input id="itTQ" placeholder="Nombre o número del ítem…" autocomplete="off" spellcheck="false" autofocus></label>
+        <div class="jc-bus-res g-items" id="itTRes" role="listbox" aria-label="Ítems"><p class="tenue g-nada">Escriba para buscar en el catálogo.</p></div></div>
+      <div id="itTCfg" hidden></div>
+      <div><span class="lab">A quién: los que entraron al juego en los últimos…</span>
+        <div class="chips" role="group" aria-label="Activos">${[[7, '7 días'], [30, '1 mes'], [90, '3 meses'], [0, 'Todos']].map(([d, t]) => `<button type="button" class="chipb" data-act="${d}" aria-pressed="${d === 30}">${t}</button>`).join('')}</div>
+        <p class="tenue" id="itTCuenta" style="margin-top:6px">Contando…</p></div>
+      <span id="itTErr" style="color:var(--red);font-size:12.5px"></span>
+    </div>
+    <div class="modal-pie"><button type="button" class="btn" data-accion="cerrar-capa">Cerrar</button><button type="button" class="btn prim" id="itTOk" disabled>Dar</button></div></div>`);
+  const q = $('#itTQ', pn), res = $('#itTRes', pn), cfg = $('#itTCfg', pn), ok = $('#itTOk', pn), err = t => { $('#itTErr', pn).textContent = t || ''; };
+  const filas = {};
+  const vivo = () => pn.isConnected;
+  const textoOk = () => {
+    ok.disabled = !elegido || !cuenta;
+    ok.classList.toggle('peligro', seguro); ok.classList.toggle('lleno', seguro); ok.classList.toggle('prim', !seguro);
+    ok.textContent = !elegido ? 'Dar' : seguro ? `¿Seguro? Toque otra vez: ${miles(cuenta)} personajes, no se deshace`
+      : `Dar «${elegido.nombre}» a ${cuenta == null ? '…' : miles(cuenta)}`;
+  };
+  const noSeguro = () => { if (seguro) { seguro = false; textoOk(); } };
+  const pintarTrabajo = t => {
+    const el = $('#itTEstado', pn); if (!el) return;
+    if (!t) { el.innerHTML = ''; return; }
+    const pct = t.total ? Math.round(100 * t.hechos / t.total) : 0;
+    const quien = t.activos_dias ? `activos en ${t.activos_dias} días` : 'todos';
+    el.innerHTML = `<div class="caja" style="padding:12px 14px"><b>${t.corriendo ? 'Dando…' : t.cortado ? 'Quedó cortado' : 'El último'}: «${esc(t.nombre || '#' + t.item)}»</b>
+      <span class="tenue"> · ${t.dias ? t.dias + ' días' : 'permanente'} · ${quien}</span>
+      <div style="height:8px;border-radius:6px;background:var(--panel-2);margin:8px 0;overflow:hidden"><div style="height:100%;width:${pct}%;background:var(--pink)"></div></div>
+      <span>${miles(t.hechos)} de ${miles(t.total)}${t.en_vivo ? ` · ${miles(t.en_vivo)} en vivo` : ''}${t.errores ? ` · <span style="color:var(--red)">${miles(t.errores)} con error</span>` : ''}</span>
+      ${t.cortado ? `<div style="margin-top:8px"><button type="button" class="btn chico prim" id="itTReanudar">${ic('refresh', 's14')}Reanudar (no repite a nadie)</button></div>` : ''}</div>`;
+    const b = $('#itTReanudar', pn);
+    if (b) b.addEventListener('click', async () => {
+      b.disabled = true;
+      const r = await gPost(J, 'regalo_global', { reanudar: t.id });
+      if (!r.ok) { b.disabled = false; return err((r.d && r.d.error) || `Error ${r.status}`); }
+      pintarTrabajo(r.d.trabajo); seguir();
+    });
+  };
+  const seguir = () => {
+    clearTimeout(sondeo);
+    sondeo = setTimeout(async () => {
+      if (!vivo()) return;
+      const r = await api(gRuta(J, `regalo_global?activos=${activos}`));
+      if (!vivo() || !r.ok) return;
+      pintarTrabajo(r.d.trabajo);
+      if (r.d.trabajo && r.d.trabajo.corriendo) seguir();
+      else if (r.d.trabajo && r.d.trabajo.estado === 'listo') toast({ t: 'Regalo entregado', sub: `«${r.d.trabajo.nombre}» a ${miles(r.d.trabajo.hechos)} personajes` });
+    }, 2000);
+  };
+  const contar = async () => {
+    const n = ++nq; cuenta = null; textoOk();
+    $('#itTCuenta', pn).textContent = 'Contando…';
+    const r = await api(gRuta(J, `regalo_global?activos=${activos}`));
+    if (n !== nq || !vivo()) return;
+    if (!r.ok) { $('#itTCuenta', pn).innerHTML = errTxt(r); return; }
+    cuenta = r.d.destinatarios;
+    $('#itTCuenta', pn).innerHTML = `Le llegaría a <b>${miles(cuenta)}</b> personajes${activos ? ` (de ${miles(r.d.todos)} en total)` : ''}.`;
+    pintarTrabajo(r.d.trabajo); textoOk();
+    if (r.d.trabajo && r.d.trabajo.corriendo) seguir();
+  };
+  $$('[data-act]', pn).forEach(x => x.addEventListener('click', () => {
+    activos = Number(x.dataset.act); $$('[data-act]', pn).forEach(y => y.setAttribute('aria-pressed', y === x)); seguro = false; contar();
+  }));
+  q.addEventListener('input', () => {
+    clearTimeout(reloj);
+    reloj = setTimeout(async () => {
+      const t = q.value.trim(); if (!t) { res.innerHTML = '<p class="tenue g-nada">Escriba para buscar en el catálogo.</p>'; return; }
+      const r = await api(gRuta(J, 'catalogo?q=' + encodeURIComponent(t)));
+      if (!vivo() || q.value.trim() !== t) return;
+      if (!r.ok) { res.innerHTML = `<p class="tenue g-nada">${errTxt(r)}</p>`; return; }
+      const fs = r.d.filas || [];
+      fs.forEach(x => { filas[x.id] = x; });
+      res.innerHTML = fs.length ? fs.slice(0, 40).map(x => `<button type="button" data-it="${Number(x.id)}"><span class="ip svg chico" style="--c:${hashStr(String(x.id)) % 2 ? '243,38,134' : '179,139,255'}">${ic(/wardrobe/.test(x.familia) ? 'shirt' : 'gift')}</span><span>${esc(x.nombre)}</span><small>#${Number(x.id)}</small></button>`).join('')
+        : `<p class="tenue g-nada">Nada con «${esc(t)}».</p>`;
+    }, 250);
+  });
+  res.addEventListener('click', e => {
+    const b = e.target.closest('[data-it]'); if (!b) return;
+    elegido = filas[b.dataset.it]; if (!elegido) return;
+    $('#itTSel', pn).hidden = true; cfg.hidden = false;
+    cfg.innerHTML = `<div class="g-item-elegido"><span class="ip svg" style="--c:243,38,134">${ic(/wardrobe/.test(elegido.familia) ? 'shirt' : 'gift')}</span><div><b>${esc(elegido.nombre)}</b><small>#${Number(elegido.id)}</small></div><button type="button" class="btn chico fantasma" id="itTOtro">Elegir otro</button></div>
+      <div><span class="lab">Por cuánto tiempo</span><div class="chips" role="group" aria-label="Duración">${[[0, 'Permanente'], [7, '7 días'], [30, '30 días'], [90, '90 días']].map(([d, t]) => `<button type="button" class="chipb" data-di="${d}" aria-pressed="${d === 0}">${t}</button>`).join('')}</div>
+        <label class="campo" style="margin-top:8px;max-width:200px"><span class="sr">Días</span><input id="itTD" type="number" min="0" max="3650" value="0" inputmode="numeric"><span class="tenue" style="font-size:13px">días (0 = permanente)</span></label></div>
+      ${elegido.cargas ? `<div><span class="lab">Cargas</span><label class="campo" style="max-width:160px"><span class="sr">Cargas</span><input id="itTC" type="number" min="1" max="999" value="1" inputmode="numeric"></label></div>` : ''}`;
+    seguro = false; textoOk();
+    $('#itTOtro', pn).addEventListener('click', () => { elegido = null; seguro = false; cfg.hidden = true; $('#itTSel', pn).hidden = false; textoOk(); q.focus(); });
+    $$('[data-di]', pn).forEach(x => x.addEventListener('click', () => { $('#itTD', pn).value = x.dataset.di; $$('[data-di]', pn).forEach(y => y.setAttribute('aria-pressed', y === x)); noSeguro(); }));
+    $$('#itTD, #itTC', pn).forEach(x => x.addEventListener('input', noSeguro));
+  });
+  ok.addEventListener('click', () => {
+    if (!elegido || !cuenta) return;
+    const dias = Number($('#itTD', pn).value), cant = elegido.cargas ? Number($('#itTC', pn).value) : 1;
+    if (!Number.isInteger(dias) || dias < 0 || dias > 3650) return err('Los días van de 0 (permanente) a 3650.');
+    if (!Number.isInteger(cant) || cant < 1 || cant > 999) return err('Las cargas van de 1 a 999.');
+    err('');
+    if (!seguro) { seguro = true; return textoOk(); }               // (dos toques: el primero sólo avisa)
+    seguro = false;
+    const it = elegido.id, act = activos;
+    (async () => {
+      ok.disabled = true;
+      const r = await gPost(J, 'regalo_global', { item: it, dias, cant, activos_dias: act });
+      if (!vivo()) return;
+      if (!r.ok) { textoOk(); pintarTrabajo(r.d && r.d.trabajo); return err((r.d && r.d.error) || `Error ${r.status}`); }
+      elegido = null; cfg.hidden = true; $('#itTSel', pn).hidden = false; q.value = ''; textoOk();
+      pintarTrabajo(r.d.trabajo); seguir();
+    })();
+  });
+  contar();
+}
+
 /* la barra de la derecha de las pestañas, en la gestión */
 function accG(J) {
   if (J.tab === 'torneos') return accT(J);
   const n = suciasJc(J).length, sucias = n ? `<span class="chip oro" title="En el contenido del launcher">${ic('clock', 's14')}${n} sin publicar</span>` : '';
   if (J.tab === 'resumen') return `${sucias}<span class="tenue g-act" id="gAct">${J.g.t ? '' : 'Cargando…'}</span>
     <button type="button" class="btn icono fantasma" data-accion="g-recargar" aria-label="Actualizar ahora" title="Actualizar ahora (se actualiza solo cada 15 s)">${ic('refresh', 's16')}</button>
+    ${puedeG(J, 'item/dar_todos') ? `<button type="button" class="btn" data-accion="g-dar-todos">${ic('gift', 's16')}Dar un ítem a todos</button>` : ''}
     ${puedeG(J, 'aviso') ? `<button type="button" class="btn prim" data-accion="g-aviso" data-a="todos">${ic('mega', 's16')}Aviso a todos</button>` : ''}`;
   const M = J.g.mios, cu = M.cupos;
   if (M.rol === 'admin') return `${sucias}<span class="chip">${ic('crown', 's14')}ADMIN · sin cupo</span>`;
@@ -3814,6 +3934,7 @@ function accionG(a) {
     case 'g-pc-perdonar': perdonarPc(J); break;
     case 'g-estado': J.g.estado = a.dataset.k; $$('[data-accion="g-estado"]').forEach(b => b.setAttribute('aria-pressed', b === a)); { const l = $('#gCon'); if (l) l.innerHTML = filasConectados(J); } break;
     case 'g-aviso': formAviso(J, a.dataset.a, a.dataset.id, a.dataset.nom || ''); break;
+    case 'g-dar-todos': formItemTodos(J); break;                      // ★ 04-dic: «Dar un ítem» a todos (sólo ADMIN)
     case 'g-lugar': { J.g.filtro = J.g.filtro === a.dataset.k ? '' : a.dataset.k; const i = $('#gFiltro'); if (i) i.value = J.g.filtro;
       $$('[data-accion="g-lugar"]').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === J.g.filtro)); const l = $('#gCon'); if (l) l.innerHTML = filasConectados(J); break; }
     case 'g-dias': { const n = Number(a.dataset.n); if (n === J.g.dias || !J.sel) break;

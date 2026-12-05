@@ -74,7 +74,11 @@ SOLO_ADMIN = {"seguridad/ajustes": "Cambiar los interruptores de seguridad (tope
               # ★ 29-nov (Eñeños: «switches activar desactivar castigos de exp rcoin … sancionar o ignorar»): prender o
               #   apagar un castigo vale para TODOS los jugadores, y sancionar suma faltas / banea ⇒ sólo ADMIN
               "seguridad/castigos": "Prender y apagar los castigos de EXP y Rcoin del antitrampa (para todos)",
-              "seguridad/sancionar": "Sancionar desde Seguridad (falta, advertencia, suspensión, baneo)"}
+              "seguridad/sancionar": "Sancionar desde Seguridad (falta, advertencia, suspensión, baneo)",
+              # ★ 04-dic (Eñeños: «quisiera que fuera un "dar un ítem" global» · «a los jugadores que han estado activos
+              #   hasta 1 mes antes»): le da el ítem a TODOS los personajes activos ⇒ sólo ADMIN. El juego lo hace en un
+              #   hilo (`regalo_global.py`) y contesta enseguida: el panel mira el avance con GET.
+              "item/dar_todos": "Dar un ítem a todos los jugadores activos (R2Beat 2013)"}
 RED = "_red"                       # la «fila» de los permisos de toda la red (la cuenta Eñeños, no un juego)
 ASIGNABLES_RED = ("clave",)
 # lo que se puede asignar en cada tipo de servidor
@@ -141,6 +145,9 @@ RUTAS = [
     ("GET", r"gmnpc", "gm_npc"),
     ("POST", r"gmnpc", "gm_npc"),
     ("POST", r"gmnpc/cerrar", "gm_npc"),
+    # ★ 04-dic: «Dar un ítem» A TODOS los activos (regalo_global.py del juego) — SOLO_ADMIN
+    ("GET", r"regalo_global", "item/dar_todos"),
+    ("POST", r"regalo_global", "item/dar_todos"),
 ]
 _RUTAS = [(m, re.compile(r"^" + p + r"$"), a) for m, p, a in RUTAS]
 _ID = r"[A-Za-z0-9_.-]{1,40}"

@@ -242,6 +242,19 @@ ok("seguridad/ajustes" in GE.permisos(P, JEFA, "r2beat2013")["acciones"]
 cod, _ = pedir(JEFA, "POST", "seguridad/ajustes", {"max_cuentas_maquina": 2})
 ok(cod == 200 and VISTO[-1]["ruta"].endswith("seguridad/ajustes") and VISTO[-1]["cuerpo"] == {"max_cuentas_maquina": 2},
    "el ADMIN cambia los interruptores (viaja tal cual)")
+# ★ 04-dic · «DAR UN ÍTEM» A TODOS (regalo_global del juego): SÓLO ADMIN, no se asigna, y viaja como ADMIN
+cod, _ = callado(GE.poner_permisos, CO, P, JEFA, {"uid": MR2, "juego": "r2beat2013", "acciones": ["item/dar", "item/dar_todos"]})
+ok(cod == 400, f"⟲ «item/dar_todos» no se puede asignar a un moderador: 400 ({cod})")
+cod, _ = callado(GE.poner_permisos, CO, P, JEFA, {"uid": MR2, "juego": "r2beat2013", "acciones": ["item/dar", "seguridad"]})
+for metodo in ("GET", "POST"):
+    n = len(VISTO)
+    cod, _ = pedir(MR2, metodo, "regalo_global", {"item": 210064} if metodo == "POST" else None)
+    ok(cod == 403 and len(VISTO) == n, f"⟲ un moderador (aun con «item/dar»): {metodo} regalo_global 403 y no viaja")
+cod, _ = pedir(JEFA, "POST", "regalo_global", {"item": 210064, "dias": 0, "activos_dias": 30})
+ok(cod == 200 and VISTO[-1]["ruta"].endswith("regalo_global") and VISTO[-1]["cuerpo"]["activos_dias"] == 30,
+   "el ADMIN da a todos: viaja tal cual")
+cod, _ = pedir(JEFA, "GET", "regalo_global")
+ok(cod == 200 and VISTO[-1]["ruta"].split("?")[0].endswith("regalo_global"), "el ADMIN mira el avance (GET)")
 # ★ 28-nov · LO PERMITIDO: ver la lista es de «seguridad»; permitir / quitar el permiso, SÓLO ADMIN (vale para todos)
 cod, _ = pedir(MR2, "GET", "seguridad/permitidos")
 ok(cod == 200 and VISTO[-1]["ruta"].split("?")[0].endswith("seguridad/permitidos"), "moderador con seguridad: ve lo permitido")
