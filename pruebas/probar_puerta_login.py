@@ -197,6 +197,13 @@ def main():
     hablar(pp, hola(7, prod.vcode) + elegir(7, prod.vcode, 2))
     ok(hablar(pp, exe(*prod.elegido)).endswith(b"SOY PROD"), "⟲ revés: la sesión nueva que da PROD sigue en PROD")
 
+    print("2c · ★ 06-dic: las otras preguntas de la dll (licencias FFEE, misiones FFFC, coop FFFD) siguen a la sesión")
+    for cmd, que in ((0xEE, "licencias"), (0xFC, "misiones propias"), (0xFD, "fin de la misión coop")):
+        p = lambda vc: frame(cmd, struct.pack("<IQ", 7, vc))
+        ok(hablar(pp, p(prueba.vcode)).endswith(b"SOY PRUEBA"), f"FF{cmd:02X} ({que}) con la sesión de prueba va a PRUEBA")
+        ok(hablar(pp, p(prod.vcode)).endswith(b"SOY PROD"), f"⟲ revés: FF{cmd:02X} con la sesión de prod va a PROD")
+    ok(hablar(pp, frame(0xEE, struct.pack("<H", 7))).endswith(b"SOY PROD"), "⟲ revés: un FFEE corto (sin sesión) va a PROD")
+
     print("3 · lo demás es prod")
     ok(hablar(pp, frame(0xEC, b"eco")) .endswith(b"SOY PROD"), "otro paquete (el eco del nombre público) va a PROD")
     ok(hablar(pp, frame(0xF9, b"\x00\x00" + pase_falso("r2beat2013-prueba").encode())) .endswith(b"SOY PRUEBA"),
