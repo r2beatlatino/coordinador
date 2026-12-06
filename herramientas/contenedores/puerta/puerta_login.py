@@ -86,13 +86,18 @@ def aud_del_pase(payload):
 #   veces); la puerta tiene que reconocerlo igual o lo manda a prod, que lo rechaza.
 PASO = int(os.environ.get("PUERTA_PASO") or 10)
 PASOS_MAX = int(os.environ.get("PUERTA_PASOS_MAX") or 64)
-CON_SESION = (0xF6, 0xF7, 0xF8, 0xF9, 0xFA, 0xFB)        # las órdenes del selector de la dll: [usn][vcode] adelante
+CON_SESION = (0xF6, 0xF7, 0xF8, 0xF9, 0xFA, 0xFB,       # las órdenes del selector de la dll: [usn][vcode] adelante
+              # ★ 06-dic: y las otras preguntas de la dll por el mismo canal, también [usn][vcode] adelante. Sin esto
+              #   caían en PROD aunque la sesión fuera de prueba («cmd no manejado en Login: 0xee»):
+              0xEE,                                       #   FFEE ¿quién tiene las licencias Luna Roja / Sol Nova?
+              0xFC,                                       #   FFFC las misiones propias ganadas
+              0xFD)                                       #   FFFD ¿hay un «¡Misión cumplida!» del coop pendiente?
 DAN_SESION = (0x01, 0xF3, 0xF8, 0xFA)                    # respuestas [0][usn:u32][0000][len][vcode hex]
 
 
 def login_del_exe(magic, cmd, payload):
     """(usn, vcode) si el paquete viene con una SESIÓN adelante: el `FF01` del exe (12 bytes justos) o una orden del
-    selector de la dll (`FFF6`…`FFFB`). None si no."""
+    selector de la dll (`FFF6`…`FFFB`, ★ 06-dic `FFEE`/`FFFC`/`FFFD`). None si no."""
     if magic == 0xFF and ((cmd == 0x01 and len(payload) == 12) or (cmd in CON_SESION and len(payload) >= 12)):
         return struct.unpack_from("<IQ", payload)
     return None
