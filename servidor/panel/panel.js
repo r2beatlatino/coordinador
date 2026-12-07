@@ -347,11 +347,13 @@ const ACC_TXT = { aprobar: ['aprobó a', 'check', 'verde'], quitar: ['le quitó 
   'entrar al Coordinador': ['entró al Coordinador', 'logout', 'verde'], 'entrar al panel': ['entró al panel chico', 'logout', 'verde'],
   'equipo: agregar moderador': ['sumó al equipo a', 'shieldok', 'rosa'], 'equipo: juegos del moderador': ['cambió los juegos de', 'shieldok', 'rosa'],
   'equipo: quitar moderador': ['sacó del equipo a', 'shieldok', 'rosa'], 'equipo: permisos del moderador': ['cambió los permisos de', 'shieldok', 'rosa'],
-  'gestión · aviso': ['mandó un aviso', 'mega', 'cian'], 'gestión · echar': ['desconectó a un jugador', 'logout', ''], 'gestión · mute': ['cambió el chat de un jugador', 'micoff', 'oro'],
-  'gestión · rcoin': ['cambió el Rcoin de un jugador', 'coins', 'oro'], 'gestión · exp': ['cambió la EXP de un jugador', 'sparkle', 'oro'],
-  'gestión · item/dar': ['le dio un ítem a un jugador', 'gift', 'rosa'], 'gestión · item/quitar': ['le quitó un ítem a un jugador', 'gift', ''],
+  'equipo: hacer admin': ['hizo admin a', 'crown', 'oro'], 'equipo: quitar admin': ['le quitó el admin a', 'crown', ''],
+  'restablecer-clave': ['le cambió la contraseña a', 'lock', 'rojo'],
+  'gestión · aviso': ['mandó un aviso', 'mega', 'cian'], 'gestión · echar': ['echó del juego a un jugador', 'logout', 'rojo'], 'gestión · mute': ['cambió el chat de un jugador', 'micoff', 'oro'],
+  'gestión · rcoin': ['movió Rcoin', 'coins', 'oro'], 'gestión · exp': ['movió EXP', 'sparkle', 'oro'],
+  'gestión · item/dar': ['dio un ítem', 'gift', 'rosa'], 'gestión · item/quitar': ['quitó un ítem', 'gift', ''],
   'gestión · apodo': ['cambió el apodo de un jugador', 'user', 'cian'], 'gestión · gorila': ['cambió las monedas gorila de un jugador', 'coins', 'oro'],
-  'gestión · licencia': ['cambió la licencia', 'star', 'oro'],
+  'gestión · licencia': ['cambió la licencia', 'star', 'oro'], 'gestión · cupones': ['generó cupones', 'ticket', 'rosa'],
   'gestión · moneda': ['cambió las monedas de un jugador', 'coins', 'oro'],
   'torneos · crear': ['creó un torneo', 'trophy', 'oro'], 'torneos · editar': ['editó un torneo', 'trophy', ''], 'torneos · estado': ['cambió el estado de un torneo', 'trophy', 'rosa'],
   'torneos · fijar_hora': ['fijó la hora de un torneo', 'clock', 'cian'], 'torneos · resultado': ['cargó un resultado', 'sword', 'oro'], 'torneos · reiniciar': ['reinició un cruce', 'refresh', ''],
@@ -389,6 +391,7 @@ function vistaRed() {
         </section>
         <section class="caja" aria-labelledby="tAud">
           <div class="caja-cab"><h3 id="tAud">${ic('history', 's16')}Auditoría ${esAdmin() ? 'de la red' : ''}</h3><span class="sub">${esAdmin() ? 'todo lo que hizo el equipo' : 'los movimientos en sus juegos'}</span></div>
+          <div class="chips aud-tipos" role="group" aria-label="Qué mostrar">${AUD_TIPOS.map(([k, t]) => `<button type="button" class="chipb" data-accion="aud-tipo" data-k="${k}" aria-pressed="${k === (S.audTipo || 'acciones')}">${t}</button>`).join('')}</div>
           <ul class="tl" id="tlRed"><li><div class="txt tenue">Cargando…</div></li></ul>
         </section>
       </div>
@@ -470,9 +473,12 @@ async function pintarLanzamientos() {
     : vacio('Sin lanzamientos', 'Ningún juego suyo tiene una fecha de apertura programada.');
   tic();
 }
+// ★ 06-dic (Eñeños: «que la red muestre acciones como echar, cambio de contraseña, dar ítem, EXP, licencia o Rcoin»): las
+//   entradas al Coordinador tapaban todo. Arranca en «Acciones» (lo que se le hizo a alguien); el servidor filtra.
+const AUD_TIPOS = [['acciones', 'Acciones'], ['equipo', 'Equipo'], ['entradas', 'Entradas'], ['todo', 'Todo']];
 async function pintarAuditoria() {
   const ul = $('#tlRed'); if (!ul) return;
-  const r = await api('auditoria');
+  const r = await api('auditoria?tipo=' + encodeURIComponent(S.audTipo || 'acciones'));
   if (!$('#tlRed')) return;
   if (!r.ok) { ul.innerHTML = `<li><div class="txt tenue">${errTxt(r)}</div></li>`; return; }
   const as = (r.d.auditoria || []).slice(0, 25);
@@ -489,9 +495,11 @@ async function pintarMods(datos) {
     const admin = m.rol === 'admin', vieja = !admin && m.juegos === null;
     const tiene = jid => admin || vieja || (m.juegos || []).includes(jid);
     return `<li>${ava(m.nombre, 'redondo')}
-      <div class="t"><b><a href="#/persona/${esc(m.uid)}">${esc(m.nombre)}</a>${m.yo ? ' <span class="tenue" style="font-weight:500">(usted)</span>' : ''}</b>${resumenPermisos(m)}<span>${admin ? 'Admin' : 'Moderador'} · Eñeños-ID ${esc(m.uid)}${m.usuario ? ` · ${esc(m.usuario)}` : ''}${m.vias.length ? '' : ' · <span style="color:var(--gold)">sin Discord ni Google: no puede entrar</span>'}${vieja ? ' · <span class="tenue">formato viejo: todos los juegos, sin banear</span>' : ''}</span></div>
+      <div class="t"><b><a href="#/persona/${esc(m.uid)}">${esc(m.nombre)}</a>${m.yo ? ' <span class="tenue" style="font-weight:500">(usted)</span>' : ''}</b>${resumenPermisos(m)}<span>${admin ? (m.dueno ? '<b class="rol-dueno">Dueño</b>' : 'Admin') : 'Moderador'} · Eñeños-ID ${esc(m.uid)}${m.usuario ? ` · ${esc(m.usuario)}` : ''}${m.vias.length ? '' : ' · <span style="color:var(--gold)">sin Discord ni Google: no puede entrar</span>'}${vieja ? ' · <span class="tenue">formato viejo: todos los juegos, sin banear</span>' : ''}</span></div>
       <span class="mini-juegos" role="group" aria-label="Juegos de ${esc(m.nombre)}">${d.juegos.map(j => `<button type="button" class="mj ${tiene(j.id) ? 'on' : ''}" style="--g:${okColor(j.color)}" data-accion="mod-juego" data-i="${i}" data-j="${esc(j.id)}" aria-pressed="${tiene(j.id)}" ${admin ? 'disabled title="Un Admin ve todos los juegos"' : ''}><span class="p"></span>${esc(j.nombre)}</button>`).join('')}
       ${admin || vieja || !S.permisos ? '' : `<button type="button" class="btn chico" data-accion="mod-permisos" data-i="${i}" ${(m.juegos || []).some(j => S.permisos.gestionables.includes(j)) || ((S.permisos.asignables_red || []).length && (m.juegos || []).length) ? '' : 'disabled title="Ninguno de sus juegos tiene gestión todavía"'}>${ic('shieldok', 's14')}Permisos</button>`}
+      ${d.soy_dueno && !admin ? `<button type="button" class="btn chico" data-accion="hacer-admin" data-i="${i}" title="Admin: todo lo de un admin, menos dar o quitar admins y tocar al dueño">${ic('crown', 's14')}Hacer admin</button>` : ''}
+      ${d.soy_dueno && admin && !m.dueno ? `<button type="button" class="btn chico fantasma" data-accion="quitar-admin" data-i="${i}">${ic('x', 's14')}Quitar admin</button>` : ''}
       ${admin ? '' : `<button type="button" class="btn icono chico fantasma" data-accion="quitar-mod" data-i="${i}" aria-label="Sacar a ${esc(m.nombre)} del equipo" title="Sacar del equipo">${ic('x', 's14')}</button>`}</span></li>`;
   };
   const todos = [...d.admins, ...d.moderadores];
@@ -4928,9 +4936,19 @@ document.addEventListener('click', async e => {
       pintarInvitaciones(); pintarLanzamientos(); pintarAuditoria(); break; }
     case 'mod-juego': cambiarJuegosMod(Number(a.dataset.i), a.dataset.j); break;
     case 'mod-permisos': formPermisos(Number(a.dataset.i)); break;
+    case 'aud-tipo': S.audTipo = a.dataset.k; document.querySelectorAll('[data-accion="aud-tipo"]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.k === S.audTipo))); pintarAuditoria(); break;
     case 'quitar-mod': { const m = S.equipoLista[Number(a.dataset.i)]; if (!m) break;
       confirmar({ titulo: `¿Sacar a ${esc(m.nombre)} del equipo?`, ok: 'Sacar', icono: 'shieldok', txt: 'Pierde el acceso al Coordinador al instante. Su cuenta sigue igual.',
         alAceptar: async () => { const r = await api('equipo', { accion: 'quitar', uid: m.uid }); if (!r.ok) { toast({ t: 'No se pudo', sub: errTxt(r), tipo: 'err' }); return; } pintarMods(r.d); toast({ t: `${esc(m.nombre)} ya no está en el equipo` }); pintarAuditoria(); } }); break; }
+    // ★ 06-dic (Eñeños: «poder dar rol admin, menos el de borrarme o añadir más admins»): SÓLO el dueño (el servidor lo vuelve a mirar)
+    case 'hacer-admin': { const m = S.equipoLista[Number(a.dataset.i)]; if (!m) break;
+      confirmar({ titulo: `¿Hacer admin a ${esc(m.nombre)}?`, ok: 'Hacer admin', icono: 'crown', peligro: false,
+        txt: 'Va a ver y hacer lo mismo que un admin en todos los juegos (permisos, equipo de moderadores, gestión, baneos), MENOS dar o quitar admins y tocar su cuenta. Queda en la auditoría.',
+        alAceptar: async () => { const r = await api('equipo', { accion: 'hacer_admin', uid: m.uid }); if (!r.ok) { toast({ t: 'No se pudo', sub: errTxt(r), tipo: 'err' }); return; } pintarMods(r.d); pintarAuditoria(); toast({ t: `${esc(m.nombre)} ahora es admin`, sub: r.d.aviso ? esc(r.d.aviso) : 'Vale desde su próximo pedido.', tipo: r.d.aviso ? 'info' : 'ok', ms: 8000 }); } }); break; }
+    case 'quitar-admin': { const m = S.equipoLista[Number(a.dataset.i)]; if (!m) break;
+      confirmar({ titulo: `¿Quitarle el admin a ${esc(m.nombre)}?`, ok: 'Quitar admin', icono: 'crown',
+        txt: 'Sale del equipo al instante (pierde el acceso al Coordinador). Si quiere, después lo vuelve a sumar como moderador. Su cuenta sigue igual.',
+        alAceptar: async () => { const r = await api('equipo', { accion: 'quitar_admin', uid: m.uid }); if (!r.ok) { toast({ t: 'No se pudo', sub: errTxt(r), tipo: 'err' }); return; } pintarMods(r.d); pintarAuditoria(); toast({ t: `${esc(m.nombre)} ya no es admin` }); } }); break; }
     case 'agregar-mod': confirmar({ titulo: 'Agregar al equipo', icono: 'shieldok', peligro: false, ok: 'Agregar',
       txt: 'Escriba su Eñeños-ID (el número). Para entrar necesita Discord o Google vinculado. Después, asígnele juegos tocando sus etiquetas.',
       extra: '<span class="lab">Eñeños-ID</span><label class="campo"><span class="sr">Eñeños-ID</span><input id="mdExtra" inputmode="numeric" placeholder="10000123" autocomplete="off"></label>',

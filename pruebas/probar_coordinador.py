@@ -456,6 +456,44 @@ try:
     acc = [a["accion"] for a in d["auditoria"]]
     ok(all(x in acc for x in ("equipo: agregar moderador", "equipo: juegos del moderador", "equipo: quitar moderador")),
        "los tres cambios del equipo quedaron en la auditoría")
+    # ★ 06-dic · el ADMIN ASIGNADO (Eñeños: «dar rol admin con permisos parecidos al mío, menos borrarme o añadir admins»)
+    print("· admin asignado: lo da sólo el dueño; no toca al dueño ni da admins")
+    ADM2_TXT = os.path.join(os.path.dirname(ADMIN_TXT), "admins_asignados.txt")
+    cod, d, _ = pedir("POST", "/coordinador/api/equipo", {"accion": "hacer_admin", "uid": UID["nueva"]}, S_MOD)
+    ok(cod == 403 and not os.path.isfile(ADM2_TXT), f"⟲ una moderadora no hace admin a nadie ({cod})")
+    cod, d, _ = pedir("POST", "/coordinador/api/equipo", {"accion": "hacer_admin", "uid": UID["nueva"]}, S_JEFA)
+    adm = {m["uid"]: m for m in d.get("admins", [])}
+    ok(cod == 200 and str(UID["nueva"]) in open(ADM2_TXT, encoding="utf-8").read() and adm[UID["nueva"]]["dueno"] is False
+       and adm[UID["jefa"]]["dueno"] is True and d.get("soy_dueno") is True and P.rol_de(UID["nueva"]) == "admin",
+       "el dueño la hace admin: va a admins_asignados.txt y el equipo la muestra como admin (no dueña)")
+    cod, d, S_NUEVA, g = entrar("c-nueva")
+    cod2, d2, _ = pedir("GET", "/coordinador/api/equipo", cookies=S_NUEVA)
+    ok(cod == 200 and cod2 == 200 and d2.get("soy_dueno") is False, "la admin asignada entra y ve el equipo (sin ser dueña)")
+    cod, d, _ = pedir("POST", "/coordinador/api/equipo", {"accion": "hacer_admin", "uid": UID["modgb"]}, S_NUEVA)
+    ok(cod == 403 and P.rol_de(UID["modgb"]) == "moderador", f"⟲ la admin asignada no da admins ({cod})")
+    cod, d, _ = pedir("POST", "/coordinador/api/equipo", {"accion": "quitar_admin", "uid": UID["nueva"]}, S_NUEVA)
+    ok(cod == 403 and P.rol_de(UID["nueva"]) == "admin", f"⟲ ni se lo quita a nadie ({cod})")
+    cod, d, _ = pedir("POST", "/coordinador/api/equipo", {"accion": "quitar", "uid": UID["jefa"]}, S_NUEVA)
+    ok(cod == 409 and P.rol_de(UID["jefa"]) == "admin", f"⟲ no saca al dueño del equipo ({cod})")
+    ok(not P.puede_tocar_equipo(UID["nueva"], UID["jefa"]) and P.puede_tocar_equipo(UID["jefa"], UID["nueva"])
+       and P.puede_tocar_equipo(UID["nueva"], UID["modgb"]) and not P.puede_tocar_equipo(UID["modgb"], UID["nueva"]),
+       "puede_tocar_equipo: el dueño a todos · la admin asignada a moderadores · ⟲ no al dueño · ⟲ la moderadora a nadie")
+    cod, d = P.admin_restablecer_clave(UID["nueva"], UID["jefa"])
+    ok(cod == 403, f"⟲ la admin asignada no le cambia la contraseña al dueño ({cod})")
+    cod, d = P.admin_accion(UID["nueva"], "quitar", UID["jefa"], "eda")
+    ok(cod == 403, f"⟲ ni le quita el acceso a un juego ({cod})")
+    cod, d, _ = pedir("GET", "/coordinador/api/auditoria?tipo=equipo", cookies=S_JEFA)
+    ok(cod == 200 and d["auditoria"] and all(a["accion"].startswith("equipo:") for a in d["auditoria"])
+       and any(a["accion"] == "equipo: hacer admin" for a in d["auditoria"]), "auditoría «equipo»: sólo lo del equipo, con «hizo admin»")
+    cod, d, _ = pedir("GET", "/coordinador/api/auditoria?tipo=acciones", cookies=S_JEFA)
+    ok(cod == 200 and not any(a["accion"].startswith(("entrar", "equipo:")) for a in d["auditoria"]),
+       "⟲ auditoría «acciones»: sin las entradas ni el equipo (no tapan lo que se le hizo a alguien)")
+    cod, d, _ = pedir("GET", "/coordinador/api/auditoria?tipo=entradas", cookies=S_JEFA)
+    ok(cod == 200 and d["auditoria"] and all(a["accion"].startswith("entrar") for a in d["auditoria"]), "auditoría «entradas»: sólo las entradas")
+    cod, d, _ = pedir("POST", "/coordinador/api/equipo", {"accion": "quitar_admin", "uid": UID["nueva"]}, S_JEFA)
+    cod2, _, _ = pedir("GET", "/coordinador/api/juegos", cookies=S_NUEVA)
+    ok(cod == 200 and cod2 == 401 and str(UID["nueva"]) not in open(ADM2_TXT, encoding="utf-8").read() and P.rol_de(UID["nueva"]) is None,
+       f"el dueño le quita el admin: sale del archivo y su sesión se corta al instante ({cod2})")
     open(MOD_TXT, "w", encoding="utf-8").write(f"{UID['modviejo']}\n")
     cod, _, _ = pedir("GET", "/coordinador/api/juegos", cookies=S_MOD)
     ok(cod == 401, f"⟲ editar moderadores.txt a mano también corta al instante ({cod})")

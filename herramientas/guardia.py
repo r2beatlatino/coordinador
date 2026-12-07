@@ -28,7 +28,7 @@ NOMBRES = [
     (r"\.(pem|key|p12|pfx|jks)$", "una llave"),
     (r"(^|/)id_(rsa|ed25519|ecdsa)(\.pub)?$", "una llave SSH"),
     (r"\.(bak|bundle|tar|tgz|zip|7z|age|gpg)$", "un respaldo o un comprimido"),
-    (r"(^|/)(moderadores|admin|gm)\.txt$", "una lista de cuentas reales"),
+    (r"(^|/)(moderadores|admin|admins_asignados|gm)\.txt$", "una lista de cuentas reales"),
     (r"(^|/)portero_clave\.json$", "la clave privada de Cuenta Eñeños (la que firma los pases)"),
 ]
 PERMITIDOS = [r"(^|/)ejemplo\.env$", r"(^|/)\.env\.ejemplo$"]

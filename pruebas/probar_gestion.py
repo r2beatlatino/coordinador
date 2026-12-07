@@ -118,6 +118,8 @@ class Juego(BaseHTTPRequestHandler):
                 {"login": "cuenta6", "faltas": 7, "evento": "cd" * 16, "que": "Combo imposible"}]})
         if self.path.split("?")[0].endswith("/cupones/canjes"):
             return self._mandar(200, dict(respuesta(), canjes=[{"uid": 5, "apodo": "Jugador5", "cuando": 1}]))
+        if self.path.split("?")[0].rsplit("/", 2)[-2:][0] == "usuario":     # ★ 06-dic: la ficha (como la del juego: `nick` arriba)
+            return self._mandar(200, dict(respuesta(), nick="Jugador5"))
         return self._mandar(200, respuesta())
 
     def do_POST(self):
@@ -206,7 +208,11 @@ ok("192.0.2.5" not in txt and "cuenta5" not in txt and "misma_ip" not in txt and
 print("1b · licencia: ruta, asignación y auditoría")
 cod, d = pedir(JEFA, "POST", "usuario/5/licencia", {"licencia": "sol"})
 ok(cod == 200 and d.get("antes") == "luna" and d.get("despues") == "sol"
-   and VISTO[-1]["cuerpo"] == {"licencia": "sol"}, "ADMIN cambia Luna a Sol con el contrato del juego")
+   and [v for v in VISTO if v["cuerpo"] is not None][-1]["cuerpo"] == {"licencia": "sol"},   # (★ 06-dic: después va el GET del apodo, para la auditoría)
+   "ADMIN cambia Luna a Sol con el contrato del juego")
+_aud = P._propia().execute("SELECT accion, detalle FROM auditoria ORDER BY id DESC LIMIT 1").fetchone()
+ok(_aud and _aud["accion"] == "gestión · licencia" and _aud["detalle"] == "«Jugador5» #5 · licencia → Sol",
+   "★ 06-dic: la auditoría dice a quién (apodo y número) y la licencia nueva, no la ruta")
 n = len(VISTO)
 cod, _ = pedir(MR2, "POST", "usuario/5/licencia", {"licencia": "estrella"})
 ok(cod == 403 and len(VISTO) == n, "⟲ moderador sin licencia: 403 y no viaja")
@@ -231,7 +237,7 @@ ok(cod == 200 and "seguridad" in d["asignables_de"]["r2beat2013"] and "seguridad
 for metodo, ruta in (("GET", "seguridad"), ("GET", "seguridad/eventos"), ("GET", "usuario/5/maquinas"),
                      ("POST", f"seguridad/evento/{EV}"), ("POST", "usuario/5/maquina/perdonar")):
     cod, _ = pedir(MR2, metodo, ruta, {} if metodo == "POST" else None)
-    ok(cod == 200 and VISTO[-1]["ruta"].split("?")[0].endswith(ruta), f"moderador con seguridad: {metodo} {ruta} pasa")
+    ok(cod == 200 and any(v["ruta"].split("?")[0].endswith(ruta) for v in VISTO[-3:]), f"moderador con seguridad: {metodo} {ruta} pasa")
 n = len(VISTO)
 cod, _ = pedir(MR2, "POST", "seguridad/ajustes", {"max_cuentas_maquina": 2})
 ok(cod == 403 and len(VISTO) == n, "⟲ los interruptores: un moderador (aun con seguridad) 403 y no viaja")
@@ -286,7 +292,7 @@ for accion in ("seguridad/castigos", "seguridad/sancionar"):
     ok(cod == 400, f"⟲ «{accion}» no se puede asignar: 400 ({cod})")
 for metodo, ruta in (("GET", "seguridad/historial"), ("POST", f"seguridad/jugador/{EV}/ignorar")):
     cod, _ = pedir(MR2, metodo, ruta, {} if metodo == "POST" else None)
-    ok(cod == 200 and VISTO[-1]["ruta"].split("?")[0].endswith(ruta), f"moderador con seguridad: {metodo} {ruta} pasa")
+    ok(cod == 200 and any(v["ruta"].split("?")[0].endswith(ruta) for v in VISTO[-3:]), f"moderador con seguridad: {metodo} {ruta} pasa")
 n = len(VISTO)
 cod, _ = pedir(JEFA, "POST", "seguridad/jugador/NO-ES/ignorar", {})
 ok(cod == 404 and len(VISTO) == n, "⟲ ignorar con un id de otra forma: 404 y no viaja")

@@ -108,7 +108,7 @@ def _pase(CO, P, jid, entorno):
 def _para_moderador(CO, P, d):
     """Lo que el juego manda, como lo puede ver un moderador: sin nada privado (`gestion._limpiar`) y con cada
     `quien` («coordinador:<login>») pasado a como lo muestra la auditoría (su nombre, o «ADMIN»). ⛔ Nunca un login."""
-    admins_login = {P._login_de(u) for u in P.admins()} - {None}
+    admins_login = {P._login_de(u) for u in P.todos_los_admins()} - {None}
 
     def quien(v):
         q = str(v or "")

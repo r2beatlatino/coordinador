@@ -697,6 +697,79 @@ def _cupon_de_ropa(url, cuerpo, quien, admin):
             "premios": [{"item": item, "dias": dias, "cant": 1}], "nota": nota}, None
 
 
+_NOM_LIC = {"ninguna": "Ninguna", "estrella": "Estrella", "luna": "Luna", "sol": "Sol"}    # (las del panel: `LICENCIAS`)
+
+
+def _num(v):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def detalle_auditoria(url, ruta, cuerpo, quien, admin):
+    """★ 06-dic (Eñeños: «que la red muestre acciones como echar, cambio de contraseña, dar ítem, dar EXP, licencia o
+    Rcoin»). Hasta hoy la auditoría guardaba sólo la ruta («usuario/101/rcoin»): no decía a quién por su nombre, ni
+    cuánto, ni qué ítem. Ahora una línea en criollo: «Apodo» #101 · +500 Rcoin / ítem «Capa» #11000782 · 30 días…
+    Para el apodo y el nombre del ítem se le pregunta al juego (una vez por acción); si no contesta, va el número."""
+    cuerpo = cuerpo if isinstance(cuerpo, dict) else {}
+    m = re.fullmatch(r"usuario/(\d+)/(.+)", ruta)
+    if not m:
+        if ruta == "cupones" and cuerpo.get("premios"):                 # (el pedido ya REARMADO: una prenda/ítem)
+            p0 = cuerpo["premios"][0]
+            it, nombre = _num(p0.get("item")), ""
+            c2, cat = _http(url, "catalogo", {"q": str(it)}, None, quien, admin)
+            if c2 == 200 and isinstance(cat, dict):
+                nombre = str(next((x.get("nombre") for x in cat.get("filas") or [] if _num(x.get("id")) == it), "") or "")
+            return (f"{cuerpo.get('cantidad')} cupón(es) de " + (f"«{nombre}» #{it}" if nombre else f"#{it}")
+                    + " · " + ("permanente" if not p0.get("dias") else f"{p0.get('dias')} días")
+                    + f" · {cuerpo.get('usos')} uso(s) c/u" + (f" · «{str(cuerpo.get('nota'))[:60]}»" if cuerpo.get("nota") else ""))[:200]
+        if ruta == "cupones/cambiar":
+            return f"{'canceló' if cuerpo.get('accion') == 'apagar' else 'reactivó'} {len(cuerpo.get('codigos') or [])} cupón(es)"
+        if ruta == "aviso":
+            return ("aviso «" + str(cuerpo.get("texto") or cuerpo.get("mensaje") or "")[:90] + "»")[:200]
+        if ruta == "echar":
+            return f"#{cuerpo.get('id')}" + (f" · motivo «{str(cuerpo.get('motivo'))[:80]}»" if cuerpo.get("motivo") else "")
+        return ruta[:120]
+    uid, sub = m.group(1), m.group(2)
+    cod, f = _http(url, f"usuario/{uid}", None, None, quien, admin)
+    nick = str((f or {}).get("nick") or (f or {}).get("apodo") or "") if cod == 200 and isinstance(f, dict) else ""
+    a_quien = (f"«{nick}» #{uid}" if nick else f"personaje #{uid}")
+    if sub in ("rcoin", "exp", "gorila"):
+        v, nom = _num(cuerpo.get("valor")), {"rcoin": "Rcoin", "exp": "EXP", "gorila": "monedas gorila"}[sub]
+        if v is None:
+            que = nom
+        elif str(cuerpo.get("modo") or "") == "sumar":
+            que = f"{'+' if v >= 0 else '−'}{abs(v):,} {nom}".replace(",", ".")
+        else:
+            que = f"{nom} fijado en {v:,}".replace(",", ".")
+    elif sub in ("item/dar", "item/quitar"):
+        it = _num(cuerpo.get("item"))
+        nombre = ""
+        if it:
+            c2, cat = _http(url, "catalogo", {"q": str(it)}, None, quien, admin)
+            fila = next((x for x in ((cat or {}).get("filas") or []) if _num(x.get("id")) == it), None) if c2 == 200 and isinstance(cat, dict) else None
+            nombre = str((fila or {}).get("nombre") or "")
+        que = (f"ítem «{nombre}» #{it}" if nombre else f"ítem #{it}")
+        if sub == "item/dar":
+            dias, cant = _num(cuerpo.get("dias")), _num(cuerpo.get("cant"))
+            que += " · " + ("permanente" if not dias else f"{dias} días") + (f" ×{cant}" if cant and cant > 1 else "")
+        else:
+            que = "le quitó el " + que
+    elif sub == "licencia":
+        lic = str(cuerpo.get("licencia") or "").strip().lower()
+        que = "licencia → " + _NOM_LIC.get(lic, lic[:20] or "?")
+    elif sub == "echar":
+        que = "lo echó del juego" + (f" · motivo «{str(cuerpo.get('motivo'))[:80]}»" if cuerpo.get("motivo") else "")
+    elif sub == "mute":
+        que = f"chat cortado {cuerpo.get('horas')} h" + (f" · motivo «{str(cuerpo.get('motivo'))[:80]}»" if cuerpo.get("motivo") else "")
+    elif sub == "apodo":
+        que = f"apodo → «{str(cuerpo.get('apodo') or '')[:24]}»"
+    else:
+        que = sub
+    return f"{a_quien} · {que}"[:200]
+
+
 def _seguridad_cuentas(P, pase, ruta, d, quien):
     """★ 29-nov · con pases, la escalera del antitrampa (faltas y baneo) la lleva Cuenta Eñeños, no el juego:
       · la lista de jugadores y el resumen dicen las faltas y en qué falta banea DE ACÁ (`portero`);
@@ -780,7 +853,11 @@ def pedir(CO, P, viewer, jid, entorno, metodo, ruta, query=None, cuerpo=None):
     if k and n and cod != 200:
         _devolver(P, viewer, jid, k, n)
     if metodo == "POST" and cod == 200:
-        P._auditar(viewer, f"gestión · {accion}", None, pase, ruta[:120])
+        try:
+            det = detalle_auditoria(url, ruta, cuerpo, quien, admin)          # ★ 06-dic: a quién, cuánto, qué ítem
+        except Exception:                                               # noqa: BLE001 — la auditoría no se pierde
+            det = ruta[:120]
+        P._auditar(viewer, f"gestión · {accion}", None, pase, det)
     if accion == "cupones" and metodo == "GET" and ruta == "cupones" and cod == 200:
         d = _cupones_para(d, quien, admin)
         try:

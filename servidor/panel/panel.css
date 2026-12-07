@@ -1972,3 +1972,6 @@ body.test .t-cruce { background: linear-gradient(180deg, rgba(42,35,24,.97), rgb
 .hb-p.hb-exp:not(.fantasma) { background: var(--cyan); color: #10131c; }
 .hb-p.hb-rcoin:not(.fantasma) { background: var(--amber); color: #10131c; }
 .hb-p.hb-ambos:not(.fantasma) { background: var(--violet); color: #fff; }
+/* ★ 06-dic · la auditoría de la red con filtro, y el dueño marcado en el equipo */
+.aud-tipos { padding: 8px 16px 0; }
+.rol-dueno { color: var(--gold, #f5c451); }
