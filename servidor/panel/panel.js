@@ -1784,7 +1784,7 @@ function hbHoras(G) {
 }
 function edHorario(J) {
   const H = J.borr.horario_bonus, s = J.d.servidor || {}, e = s.horario_bonus || {};
-  if (!H) return `<section class="caja" style="max-width:640px">${vacio('El horario bonus no está en este server', `El servidor ${envTxt(J.env)} de este juego todavía no tiene el horario bonus. Cuando lo tenga, se edita aquí.`)}</section>`;
+  if (!H) return `<section class="caja" style="max-width:640px">${vacio('El horario bonus no está en este server', `El servidor ${envTxt(J.env)} de este juego todavía no tiene el horario bonus. Cuando lo tenga, se edita aquí.`)}</section>${edBonosAzar(J)}`;
   const ro = !hbPuede(J), G = J.hb.G, hs = hbHoras(G);
   const origen = e.de_fabrica ? 'Rige el horario de fábrica.' : `Cambiado por ${esc(e.por || 'alguien')} · ${esc(e.cuando || '')}`;
   const cab = `<tr><th scope="col">Hora</th>${HB_DIAS.map(([, c]) => `<th scope="col">${c}</th>`).join('')}</tr>`;
@@ -1805,7 +1805,88 @@ function edHorario(J) {
       <div class="hb-grilla"><table>${cab}${filas}</table></div>
       ${ro ? '' : `<p><button type="button" class="btn fantasma chico" data-accion="jc-hb-fabrica">${ic('refresh', 's14')}Volver al horario de fábrica</button></p>`}
     </div>
-    <div id="err-horario_bonus">${errBox(J.err.horario_bonus)}</div></section>`;
+    <div id="err-horario_bonus">${errBox(J.err.horario_bonus)}</div></section>${edBonosAzar(J)}`;
+}
+/* ══ ★ 06-dic · los BONOS AL AZAR en «Eventos x2» — Eñeños: «que la sección "Eventos x2" también incluya los nuevos bonos,
+   para prender o apagar así como ya se hace clic para los eventos de EXP o RCoin». El Bono Soplón y el Bono Sapo de Hysteria
+   (`bonos_azar.py` del juego): +EXP fija a UN jugador al azar de cada carrera, en su horario (hora de Perú). Un clic en
+   «Prendido / Apagado» lo guarda YA; la EXP, las horas y los días, con «Guardar los bonos». Mismo permiso que el horario. ══ */
+const BA_BONOS = [['soplon', 'Bono Soplón'], ['sapo', 'Bono Sapo']];
+const baClon = e => Object.fromEntries(BA_BONOS.map(([k]) => [k, Object.assign({}, (e || {})[k] || {}, { dias: [...(((e || {})[k] || {}).dias || [])] })]));
+const baIgual = (a, b) => JSON.stringify(baClon(a)) === JSON.stringify(baClon(b));
+/* el borrador de los bonos: se rearma de lo guardado cuando el server trae algo nuevo (o tras «Deshacer») */
+function baBorr(J) {
+  const e = (J.d.servidor || {}).bonos_azar;
+  if (e && (!J.ba || J.baDe !== e)) { J.ba = baClon(e); J.baDe = e; }
+  return e ? J.ba : null;
+}
+function edBonosAzar(J) {
+  const s = J.d.servidor || {}, e = s.bonos_azar;
+  if (!s.bonos_azar_hay || !e) return s.bonos_azar_hay === false ? `<section class="caja ba-caja" style="max-width:640px">${vacio('Los bonos al azar no están en este server', `El servidor ${envTxt(J.env)} todavía no tiene el Bono Soplón ni el Bono Sapo.`)}</section>` : '';
+  const B = baBorr(J), ro = !hbPuede(J), ahora = e.ahora || [], nombres = s.bonos_azar_nombres || {};
+  const origen = e.de_fabrica ? 'Rige lo de fábrica.' : `Cambiado por ${esc(e.por || 'alguien')} · ${esc(e.cuando || '')}`;
+  const horas = (k, campo, v) => `<select data-jc="ba-${campo}" data-k="${k}"${dis(ro)}>${Array.from({ length: campo === 'desde' ? 24 : 24 }, (_, i) => campo === 'desde' ? i : i + 1).map(h => `<option value="${h}"${Number(v) === h ? ' selected' : ''}>${dos(h % 24)}:00${campo === 'hasta' && h === 24 ? ' (medianoche)' : ''}</option>`).join('')}</select>`;
+  const tarjeta = ([k, nom]) => {
+    const b = B[k] || {}, vivo = ahora.includes(k), guardado = (e[k] || {}).activo === true;
+    return `<div class="ba-bono ${guardado ? 'on' : ''}">
+      <div class="ba-cab"><b>${esc(nombres[k] || nom)}</b>${vivo ? '<span class="chip verde">corriendo ahora</span>' : ''}
+        <button type="button" class="btn chico ba-sw ${guardado ? 'prim' : 'fantasma'}" data-accion="jc-ba-sw" data-k="${k}" aria-pressed="${guardado}"${dis(ro || J.baGuardando)}>${ic(guardado ? 'check' : 'x', 's14')}${guardado ? 'Prendido' : 'Apagado'}</button></div>
+      <p class="sub">+<b>${miles(Number(b.exp) || 0)}</b> EXP a un jugador al azar de cada carrera · de ${dos(Number(b.desde) || 0)}:00 a ${dos(Number(b.hasta) % 24 || 0)}:00 (Perú)</p>
+      <div class="ba-campos">
+        <label class="jc-unid"><span>EXP</span><input type="number" class="lc-num" min="1" max="65535" data-jc="ba-exp" data-k="${k}" value="${Number(b.exp) || 1}"${dis(ro)}></label>
+        <label class="jc-unid"><span>Desde</span>${horas(k, 'desde', b.desde)}</label>
+        <label class="jc-unid"><span>Hasta</span>${horas(k, 'hasta', b.hasta)}</label>
+      </div>
+      <div class="chips" role="group" aria-label="Días del ${esc(nom)}">${HB_DIAS.map(([d, c, n]) => `<button type="button" class="chipb" data-accion="jc-ba-dia" data-k="${k}" data-d="${d}" aria-pressed="${(b.dias || []).includes(d)}" aria-label="${n}"${dis(ro)}>${c}</button>`).join('')}</div>
+    </div>`;
+  };
+  const sucio = !baIgual(B, e);
+  return `<section class="caja ba-caja"><div class="caja-cab"><h3>${ic('sparkle', 's16')}Bonos al azar · Soplón y Sapo</h3><span class="sub">${origen}</span></div>
+    <div class="caja-cuerpo">
+      <p class="jc-nota">${ic('info', 's14')} Al terminar cada carrera, si el bono está prendido y en su horario, se sortea <b>un</b> jugador entre los que llegaron y se le suma la EXP (el x2 no la dobla). Con menos de 2 jugadores no hay sorteo.${ro ? ' <b>Para cambiarlos hace falta el permiso «Eventos x2», que asigna un ADMIN.</b>' : ''}</p>
+      <div class="ba-grilla">${BA_BONOS.map(tarjeta).join('')}</div>
+      ${ro ? '' : `<p class="accs"><button type="button" class="btn prim chico" data-accion="jc-ba-guardar"${sucio && !J.baGuardando ? '' : ' disabled'}>${ic('check', 's14')}Guardar los bonos</button>
+        <button type="button" class="btn fantasma chico" data-accion="jc-ba-deshacer"${sucio ? '' : ' disabled'}>Deshacer</button>
+        <button type="button" class="btn fantasma chico" data-accion="jc-ba-fabrica"${e.de_fabrica ? ' disabled' : ''}>${ic('refresh', 's14')}Volver a lo de fábrica</button></p>`}
+    </div>
+    <div id="err-bonos_azar">${errBox(J.err.bonos_azar)}</div></section>`;
+}
+async function guardarBonos(J, valor, txt) {
+  J.baGuardando = true; J.err.bonos_azar = null; pintarCuerpoJ();
+  const r = await api('contenido', { juego: J.jid, entorno: J.env, clave: 'bonos_azar', valor });
+  if (S.jc !== J) return;
+  J.baGuardando = false;
+  if (!r.ok) { J.err.bonos_azar = (r.d && (r.d.error || r.d.texto)) || `Error ${r.status}`; pintarCuerpoJ(); return; }
+  const s = J.d.servidor;
+  ['bonos_azar', 'bonos_azar_hay', 'bonos_azar_nombres'].forEach(x => { if (r.d[x] !== undefined) s[x] = r.d[x]; });
+  J.ba = null; pintarCuerpoJ();
+  toast({ t: txt, sub: 'Rige ya, y quedó en la auditoría.', tipo: J.env === 'test' ? 'test' : 'ok' });
+}
+function accionBA(J, a) {
+  const k = a.dataset.accion, e = (J.d.servidor || {}).bonos_azar, B = baBorr(J), b = B && B[a.dataset.k];
+  if (!B || !e || !hbPuede(J) || J.baGuardando) return;
+  if (k === 'jc-ba-sw') {           // ★ un clic: prende o apaga ESE bono tal como está guardado (lo demás del borrador no viaja)
+    const v = baClon(e), nom = (BA_BONOS.find(x => x[0] === a.dataset.k) || [])[1] || 'Bono';
+    if (!v[a.dataset.k]) return;
+    v[a.dataset.k].activo = !v[a.dataset.k].activo;
+    return guardarBonos(J, v, `${nom}: ${v[a.dataset.k].activo ? 'prendido' : 'apagado'}`);
+  }
+  if (k === 'jc-ba-dia' && b) { const d = a.dataset.d; b.dias = b.dias.includes(d) ? b.dias.filter(x => x !== d) : [...b.dias, d]; pintarCuerpoJ(`[data-accion="jc-ba-dia"][data-k="${a.dataset.k}"][data-d="${d}"]`); return; }
+  if (k === 'jc-ba-deshacer') { J.ba = null; pintarCuerpoJ(); return; }
+  if (k === 'jc-ba-guardar') {
+    for (const [kk, nom] of BA_BONOS) { const x = J.ba[kk]; if (!(Number(x.desde) < Number(x.hasta))) { J.err.bonos_azar = `${nom}: «desde» tiene que ser antes que «hasta».`; pintarCuerpoJ(); return; } }
+    return guardarBonos(J, baClon(J.ba), 'Bonos al azar guardados');
+  }
+  if (k === 'jc-ba-fabrica') confirmar({ titulo: '¿Volver los bonos a lo de fábrica?', icono: 'refresh', ok: 'Volver a lo de fábrica',
+    txt: `Se borra lo guardado y rige lo de fábrica (los dos apagados), ya mismo, en ${J.env === 'test' ? 'el servidor de prueba' : 'el servidor de los jugadores'}.`,
+    alAceptar: () => guardarBonos(J, 'fabrica', 'Bonos al azar: lo de fábrica') });
+}
+function cambioBA(J, el, final) {
+  const B = baBorr(J), b = B && B[el.dataset.k], k = el.dataset.jc;
+  if (!b || !hbPuede(J)) return;
+  if (k === 'ba-exp') { if (el.value === '' && !final) return; let n = Math.round(Number(el.value) || 1); n = Math.max(1, Math.min(65535, n)); if (final && String(n) !== el.value) el.value = n; b.exp = n; }
+  else if (k === 'ba-desde' || k === 'ba-hasta') b[k.slice(3)] = Number(el.value);
+  if (final) pintarCuerpoJ(`[data-jc="${k}"][data-k="${el.dataset.k}"]`);
 }
 function previaHorario(J) {
   const H = J.borr.horario_bonus, e = (J.d.servidor || {}).horario_bonus || {};
@@ -2041,6 +2122,7 @@ function accionJc(a) {
   if (!puedeJc(J, J.tab)) return;
   if (k.startsWith('jc-rr-') || k.startsWith('jc-rm-') || k.startsWith('jc-lk-')) return accionNuevo(J, a);      // ★ 02-dic
   if (k.startsWith('jc-hb-')) return accionHB(J, a);      // ★ 05-dic Eventos x2
+  if (k.startsWith('jc-ba-')) return accionBA(J, a);      // ★ 06-dic los bonos al azar (Eventos x2)
   const A = J.borr.asistencia, R = J.borr.ruleta, T = J.borr.tira;
   switch (k) {
     case 'jc-p-tipo': { const { r } = reglaActual(J); if (!r) return; r.premios[i] = a.dataset.t === 'rcoin' ? { rcoin: 1000 } : { item: 0, cant: 1 }; repintarDia(J); if (a.dataset.t === 'item') abrirBuscarItem($(`[data-accion="jc-p-buscar"][data-i="${i}"]`), i); else programarPreviaAsis(); break; }
@@ -2097,6 +2179,7 @@ function cambioJc(el, final) {
   const A = J.borr.asistencia, R = J.borr.ruleta, T = J.borr.tira;
   if (k.startsWith('rr-') || k.startsWith('rm-') || k.startsWith('lk-')) return cambioNuevo(J, el, final);      // ★ 02-dic
   if (k.startsWith('hb-')) return cambioHB(J, el, final);      // ★ 05-dic Eventos x2
+  if (k.startsWith('ba-')) return cambioBA(J, el, final);      // ★ 06-dic los bonos al azar
   const num = (a, b) => { if (v === '' && !final) return null; const n = entre(v, a, b); if (final && String(n) !== String(el.value)) el.value = n; return n; };
   switch (k) {
     case 'as-activa': A.activa = v; pintarCuerpoJ('[data-jc="as-activa"]'); break;

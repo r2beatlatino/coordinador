@@ -1975,3 +1975,12 @@ body.test .t-cruce { background: linear-gradient(180deg, rgba(42,35,24,.97), rgb
 /* ★ 06-dic · la auditoría de la red con filtro, y el dueño marcado en el equipo */
 .aud-tipos { padding: 8px 16px 0; }
 .rol-dueno { color: var(--gold, #f5c451); }
+/* ★ 06-dic · los bonos al azar (Soplón y Sapo) en «Eventos x2» */
+.ba-caja { margin-top: 16px; }
+.ba-grilla { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin: 10px 0; }
+.ba-bono { border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; background: rgba(255,255,255,.02); }
+.ba-bono.on { border-color: rgba(126,226,168,.55); background: rgba(126,226,168,.06); }
+.ba-cab { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ba-cab .ba-sw { margin-left: auto; }
+.ba-campos { display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.ba-bono .sub { margin: 0; }
