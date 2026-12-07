@@ -61,6 +61,11 @@ CON_LUCKY = {"si": True}             # ⟲ prod de hoy: sin Lucky Star (el juego
 CON_HORARIO = {"si": True}           # ★ 05-dic ⟲ un server sin horario_bonus.py: 404 a esa clave
 HORARIO = {"activo": True, "x": 2.0, "dias": {"lunes": [[20, 22, "ambos"]]}, "de_fabrica": True,
            "ahora": {"exp": 1.0, "coin": 1.0}, "hora": "lunes 10:00"}
+CON_AZAR = {"si": True}              # ★ 06-dic ⟲ un server sin bonos_azar.py: 404 a esa clave
+_TODOS = ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo"]
+AZAR = {"soplon": {"activo": False, "exp": 1000, "desde": 22, "hasta": 23, "dias": list(_TODOS)},
+        "sapo": {"activo": False, "exp": 1000, "desde": 22, "hasta": 23, "dias": list(_TODOS)},
+        "de_fabrica": True, "por": None, "cuando": None, "ahora": []}
 
 
 class Juego(BaseHTTPRequestHandler):
@@ -86,6 +91,11 @@ class Juego(BaseHTTPRequestHandler):
             j["horario_bonus"], j["horario_bonus_hay"] = HORARIO, True
         else:
             j["horario_bonus_hay"] = False
+        if CON_AZAR["si"]:
+            j["bonos_azar"], j["bonos_azar_hay"] = AZAR, True
+            j["bonos_azar_nombres"] = {"soplon": "Bono Soplón", "sapo": "Bono Sapo"}
+        else:
+            j["bonos_azar_hay"] = False
         return dict(j, version=1, etiquetas=["parche", "ropa", "mantenimiento"], etiquetas_general=["mantenimiento"],
                     cambiado={}, asistencia_mes={"dias": []}, ruleta_resumen={}, ruleta_mayor_total=60,
                     tira_texto_max=120, tira_total_max=900)
@@ -104,6 +114,14 @@ class Juego(BaseHTTPRequestHandler):
         VISTO["posts"].append(d)
         if d.get("clave") == "lucky_star" and not CON_LUCKY["si"]:
             return self._mandar(404, {"error": "no existe"})
+        if d.get("clave") == "bonos_azar":                     # ★ 06-dic
+            if not CON_AZAR["si"]:
+                return self._mandar(404, {"error": "no existe"})
+            if d["valor"] == "fabrica":
+                AZAR.update(de_fabrica=True)
+            else:
+                AZAR.update(d["valor"], de_fabrica=False)
+            return self._mandar(200, dict(self._todo(), ok=True))
         if d.get("clave") == "horario_bonus":
             if not CON_HORARIO["si"]:
                 return self._mandar(404, {"error": "no existe"})
@@ -400,6 +418,39 @@ ok(cod == 200 and d["servidor"]["horario_bonus"] is None and d["servidor"]["hora
 cod, d = callado(CT.guardar, CO, P, JEFA, {"juego": "r2beat2013", "entorno": "live", "clave": "horario_bonus", "valor": hb}, AHORA)
 ok(cod == 404 and d.get("sin_horario") and "no está en este server" in d.get("error", ""), f"y guardarlo: «{d.get('error')}» ({cod})")
 CON_HORARIO["si"] = True
+
+# ★ 06-dic · los BONOS AL AZAR (Soplón y Sapo) en «Eventos x2»: mismo permiso que el horario, sólo lo que el juego edita
+print("· bonos al azar (Soplón y Sapo)")
+cod, d = callado(CT.leer, CO, P, JEFA, "r2beat2013", "live", AHORA)
+ok(cod == 200 and d["servidor"]["bonos_azar_hay"] is True and d["servidor"]["bonos_azar"]["soplon"]["exp"] == 1000
+   and d["servidor"]["bonos_azar_nombres"]["sapo"] == "Bono Sapo", "los bonos llegan al panel (con sus nombres)")
+ba = {k: {"activo": k == "soplon", "exp": 1500, "desde": 21, "hasta": 23, "dias": ["sabado", "lunes"], "basura": 1}
+      for k in ("soplon", "sapo")}
+ba["ahora"] = ["soplon"]
+dar_permisos(MODR2, "r2beat2013", ["rcoin"])
+n = len(VISTO["posts"])
+cod, d = callado(CT.guardar, CO, P, MODR2, {"juego": "r2beat2013", "entorno": "live", "clave": "bonos_azar", "valor": ba}, AHORA)
+ok(cod == 403 and len(VISTO["posts"]) == n and "Eventos x2" in d.get("error", ""),
+   f"⟲ el moderador SIN el permiso «Eventos x2» no prende los bonos ({cod})")
+dar_permisos(MODR2, "r2beat2013", ["rcoin", "horario_bonus"])
+cod, d = callado(CT.guardar, CO, P, MODR2, {"juego": "r2beat2013", "entorno": "live", "clave": "bonos_azar", "valor": ba}, AHORA)
+v = VISTO["posts"][-1]["valor"] if len(VISTO["posts"]) > n else {}
+ok(cod == 200 and v == {k: {"activo": k == "soplon", "exp": 1500, "desde": 21, "hasta": 23, "dias": ["lunes", "sabado"]}
+                        for k in ("soplon", "sapo")},
+   "con el permiso: viaja SÓLO {activo, exp, desde, hasta, dias} de cada bono (ni «basura» ni «ahora»; días en orden)")
+aud = P._propia().execute("SELECT accion FROM auditoria ORDER BY id DESC LIMIT 1").fetchone()
+ok(aud and aud["accion"] == "contenido · bonos_azar", "y queda en la auditoría con su nombre")
+n = len(VISTO["posts"])
+for que, malo in (("sin el sapo", {"soplon": ba["soplon"]}), ("un día inventado", {k: dict(ba[k], dias=["feriado"]) for k in ("soplon", "sapo")}),
+                  ("no es un objeto", [1, 2])):
+    cod, d = callado(CT.guardar, CO, P, JEFA, {"juego": "r2beat2013", "entorno": "live", "clave": "bonos_azar", "valor": malo}, AHORA)
+    ok(cod == 400 and len(VISTO["posts"]) == n, f"⟲ {que}: 400 y nada viaja ({cod})")
+cod, d = callado(CT.guardar, CO, P, JEFA, {"juego": "r2beat2013", "entorno": "live", "clave": "bonos_azar", "valor": "fabrica"}, AHORA)
+ok(cod == 200 and VISTO["posts"][-1]["valor"] == "fabrica", "«volver a lo de fábrica» manda \"fabrica\"")
+CON_AZAR["si"] = False
+cod, d = callado(CT.guardar, CO, P, JEFA, {"juego": "r2beat2013", "entorno": "live", "clave": "bonos_azar", "valor": ba}, AHORA)
+ok(cod == 404 and d.get("sin_azar") and "no están en este server" in d.get("error", ""), f"⟲ un server sin los bonos: 404 claro ({cod})")
+CON_AZAR["si"] = True
 
 juego_srv.shutdown()
 P.cerrar_conexiones()

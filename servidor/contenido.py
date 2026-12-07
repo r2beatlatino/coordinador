@@ -53,7 +53,8 @@ from . import lanzamientos as LZ
 TIMEOUT = 8
 NOVEDADES_FUENTE_DEFECTO = "r2beat2013"
 NOTICIAS_GENERAL = "general"
-CLAVES_JUEGO = ("asistencia", "ruleta", "tira", "ruleta_ropa", "ruleta_mayor", "lucky_star", "horario_bonus")
+CLAVES_JUEGO = ("asistencia", "ruleta", "tira", "ruleta_ropa", "ruleta_mayor", "lucky_star", "horario_bonus",
+                "bonos_azar")
 # ★ 02-dic: lo que el Coordinador manda de cada pieza (el resto lo agrega el GET para mirar, y no vuelve)
 CAMPOS_PIEZA = {
     "ruleta_ropa": ("item", "sexo", "nombre", "nivel"),
@@ -63,6 +64,11 @@ CAMPOS_PIEZA = {
 LUCKY_NIVELES = ("bronce", "plata", "oro")
 SIN_LUCKY = "La Lucky Star no está en este server."
 SIN_HORARIO = "El horario bonus no está en este server."
+# ★ 06-dic (Eñeños: «que "Eventos x2" también incluya los nuevos bonos, para prender o apagar como los de EXP o RCoin»):
+#   el Bono Soplón y el Bono Sapo (`bonos_azar.py` del juego, de Hysteria): +EXP fija a UN jugador al azar de cada carrera,
+#   en un horario. Mismo permiso que el horario («Eventos x2»): también mueve la economía de todo el server.
+SIN_AZAR = "Los bonos al azar (Soplón y Sapo) no están en este server."
+BA_BONOS = ("soplon", "sapo")
 HB_DIAS = ("lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo")
 HB_QUE = ("exp", "rcoin", "ambos")
 _PERU = timezone(timedelta(hours=-5))
@@ -182,7 +188,8 @@ def leer(CO, P, viewer, jid, entorno, ahora):
                                                       "ruleta_resumen", "ruleta_mayor_total", "tira",
                                                       "tira_texto_max", "tira_total_max",
                                                       "ruleta_ropa", "ruleta_mayor", "lucky_star",
-                                                      "horario_bonus", "horario_bonus_hay")}
+                                                      "horario_bonus", "horario_bonus_hay",
+                                                      "bonos_azar", "bonos_azar_hay", "bonos_azar_nombres")}
     except SinFuente as e:
         out["sin_servidor"] = str(e)
     return 200, out
@@ -204,6 +211,8 @@ def limpiar(clave, valor):
     Las claves viejas pasan tal cual: las valida el juego."""
     if clave == "horario_bonus":
         return limpiar_horario(valor)
+    if clave == "bonos_azar":
+        return limpiar_bonos(valor)
     if clave not in CAMPOS_PIEZA:
         return valor
     if not isinstance(valor, dict):
@@ -240,6 +249,23 @@ def limpiar_horario(valor):
     return {"activo": bool(valor.get("activo", True)), "x": x, "dias": dias}
 
 
+def limpiar_bonos(valor):
+    """★ 06-dic: los bonos al azar con SÓLO {soplon|sapo: {activo, exp, desde, hasta, dias}} (o "fabrica"). La validación
+    de verdad la hace el juego (`bonos_azar.validar`: EXP 1..65535, desde < hasta en 0..24, días de la semana)."""
+    if valor == "fabrica" or (isinstance(valor, dict) and valor.get("fabrica") is True):
+        return "fabrica"
+    if not isinstance(valor, dict):
+        raise ValueError("bonos al azar: mal armado.")
+    out = {}
+    for k in BA_BONOS:
+        b = valor.get(k)
+        if not isinstance(b, dict) or not isinstance(b.get("dias"), list) or any(d not in HB_DIAS for d in b["dias"]):
+            raise ValueError(f"bonos al azar: el {k} está mal armado.")
+        out[k] = {"activo": b.get("activo") is True, "exp": b.get("exp"), "desde": b.get("desde"), "hasta": b.get("hasta"),
+                  "dias": [d for d in HB_DIAS if d in b["dias"]]}
+    return out
+
+
 def _al_juego(pase, ruta, clave, cuerpo):
     """POST al juego; un 404 a la Lucky Star es «no está en este server», no «sin contenido»."""
     try:
@@ -249,6 +275,8 @@ def _al_juego(pase, ruta, clave, cuerpo):
             return 404, {"error": SIN_LUCKY, "sin_lucky": True}
         if clave == "horario_bonus" and e.codigo == 404:
             return 404, {"error": SIN_HORARIO, "sin_horario": True}
+        if clave == "bonos_azar" and e.codigo == 404:
+            return 404, {"error": SIN_AZAR, "sin_azar": True}
         return 503, {"error": str(e)}
 
 
@@ -262,9 +290,10 @@ def guardar(CO, P, viewer, d, ahora):
         return guardar_lanzamiento(CO, P, viewer, jid, d.get("valor"), ahora)
     if clave not in CLAVES_JUEGO:
         return 400, {"error": "clave: " + " · ".join(CLAVES_JUEGO + ("lanzamiento",))}
-    if clave == "horario_bonus" and not puede_horario(P, viewer, jid):     # ★ 05-dic: mueve la economía de todos
-        return 403, {"error": "Para cambiar el horario bonus (EXP y RCoin de todo el server) hace falta el permiso "
-                              "«Eventos x2», que asigna un ADMIN."}
+    if clave in ("horario_bonus", "bonos_azar") and not puede_horario(P, viewer, jid):   # ★ mueven la economía de todos
+        return 403, {"error": ("Para cambiar el horario bonus (EXP y RCoin de todo el server)" if clave == "horario_bonus"
+                               else "Para prender o apagar los bonos al azar (Soplón y Sapo)")
+                              + " hace falta el permiso «Eventos x2», que asigna un ADMIN."}
     pase = _pase(CO, P, jid, entorno)
     if not pase:
         return 404, {"error": "Ese juego no tiene ese servidor."}

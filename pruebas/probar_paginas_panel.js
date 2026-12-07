@@ -309,8 +309,8 @@ function ok(cond, texto) {
       {id:1000200, nombre:'Campana', cargas:true, duraciones:[]}, {id:777, nombre:'Pack', cargas:false, duraciones:[]}],
       elegido:null, dias:0, cantidad:1, usos:1, nota:'', hecho:null, lista:[], lt:1};`);
   ok(run(`tabsJc(JC1).includes('cupones') && !tabsJc(JC0).includes('cupones')`), 'Cupones: la pestaña sólo con el permiso «cupones» (⟲ sin él no aparece)');
-  ok(run(`const hc1 = cuerpoCupones(JC1); (hc1.match(/data-cup-it=/g) || []).length === 1 && hc1.includes('data-cup-it="30220852"') && !hc1.includes('data-cup-it="1000200"')`),
-    'Cupones: en la búsqueda sólo la ropa (⟲ la campana, el pack y la pose no aparecen)');
+  ok(run(`const hc1 = cuerpoCupones(JC1); (hc1.match(/data-cup-it=/g) || []).length === 2 && hc1.includes('data-cup-it="30220852"') && hc1.includes('data-cup-it="1000961"') && !hc1.includes('data-cup-it="1000200"') && !hc1.includes('data-cup-it="777"')`),
+    'Cupones (★ 06-dic): en la búsqueda todo lo que no se gasta: la ropa y la pose (⟲ la campana por cargas y el pack sin plazos, no)');
   ok(run(`const hc2 = cuerpoCupones(JC1); !hc2.includes('<img') && hc2.includes('&lt;img')`), 'Cupones: el nombre del ítem va escapado');
   ok(run(`cuerpoCupones(JC1).includes('data-accion="g-cup-generar" disabled')`), '⟲ sin prenda elegida, «Generar» está apagado');
   run(`JC1.g.cup.elegido = JC1.g.cup.filas[0]; JC1.g.cup.cantidad = 3; JC1.g.cup.usos = 2;`);
@@ -323,6 +323,17 @@ function ok(cond, texto) {
   run(`JC1.g.cup.cantidad = 1; JC1.g.cup.hecho = {codigos:['AB<script>CD'], txt:'x'}; JC1.g.cup.lista = [{codigo:'Z<q>1', premios:[{item:1, dias:0, nombre:'<i>P</i>'}], usos:2, usados:1, activo:true, creado:1, creador:'<u>yo</u>'}];`);
   ok(run(`const hc4 = cuerpoCupones(JC1); !hc4.includes('<script>') && !hc4.includes('<q>1') && hc4.includes('Z&lt;q&gt;1') && !hc4.includes('<i>P') && !hc4.includes('<u>yo') && hc4.includes('1/2 usos')`),
     'Cupones: códigos, lista y creador van escapados; la lista dice usados/usos');
+  // ★ 06-dic · el REGISTRO: el último que generó, quién generó cuánto, quién los usó; todo escapado; ⟲ sin registro, nada
+  run(`JC1.g.cup.registro = {ultima:{creador:'coordinador:<b>modr2', creado:1, codigos:3, premios:[{item:9, nombre:'<i>Capa', dias:30}]},
+    por_creador:[{creador:'coordinador:modr2', codigos:3, tandas:1, ultimo:1}, {creador:'coordinador:jefa', codigos:1, tandas:1, ultimo:1}],
+    canjes:[{apodo:'<s>Pepe', uid:5, cuando:1, creador:'coordinador:jefa', item:'Pelo', dias:0}], de_cupones:1, usados:1};`);
+  ok(run(`const hr = registroCupones(JC1); hr.includes('Generó de último') && hr.includes('&lt;b&gt;modr2') && !hr.includes('<b>modr2') && hr.includes('&lt;i&gt;Capa')
+      && hr.includes('3 cupones') && hr.includes('&lt;s&gt;Pepe') && !hr.includes('<s>Pepe') && hr.includes('jefa') && hr.includes('Quién los usó')`),
+    'Cupones (★ 06-dic): el registro dice el último, quién generó cuánto y quién canjeó, escapado');
+  ok(run(`JC1.g.cup.registro = null; registroCupones(JC1) === ''`), '⟲ sin registro (juego viejo o error), el cuadro no sale');
+  run(`JC1.g.cup.lista[0].canjeado_por = [{apodo:'<u>Ana', uid:3, cuando:1}]; JC1.g.cup.lista[0].usados = 3;`);
+  ok(run(`const hu = listaCupones(JC1); hu.includes('Lo usó: <b>&lt;u&gt;Ana</b> y 2 más') && hu.includes('Lo generó')`),
+    'Cupones (★ 06-dic): cada cupón usado dice a la vista quién lo usó (y cuántos más)');
   // ★ 27-nov · los ítems COLLAB en la búsqueda: marcados, con sus plazos; los de uso único, permanente; ⟲ «P1» y no-collab, no
   run(`JC1.g.cup.elegido = null; JC1.g.cup.q = 'x'; JC1.g.cup.filas = [
     {id:1000995, nombre:'Sakura <b>Galaxia', familia:'namecard', cargas:false, duraciones:['P7','P30'], colab:true},
@@ -330,8 +341,8 @@ function ok(cond, texto) {
     {id:1000265, nombre:'Ceremonia', familia:'dance_emote', cargas:false, duraciones:['P1'], colab:true},
     {id:1000123, nombre:'Tarjeta de fábrica', familia:'namecard', cargas:false, duraciones:['P30'], colab:false}];`);
   ok(run(`const hk = resCupones(JC1.g.cup); hk.includes('data-cup-it="1000995"') && hk.includes('data-cup-it="30868"') && !hk.includes('data-cup-it="1000265"')
-      && !hk.includes('data-cup-it="1000123"') && (hk.match(/g-cup-colab/g) || []).length === 2 && !hk.includes('<b>Galaxia')`),
-    'Cupones: los collab aparecen marcados (⟲ la pose de «1 día» y la tarjeta que no es collab, no)');
+      && hk.includes('data-cup-it="1000123"') && (hk.match(/g-cup-colab/g) || []).length === 2 && !hk.includes('<b>Galaxia')`),
+    'Cupones: los collab aparecen marcados; ★ 06-dic la tarjeta que no es collab también sale, sin marca (⟲ la pose de «1 día», no)');
   ok(run(`plazosDe(JC1.g.cup.filas[1]).join() === '0' && plazosDe(JC1.g.cup.filas[0]).join() === '30,7' && plazosDe(JC1.g.cup.filas[2]).length === 0`),
     'Cupones: el anillo de uso único va permanente; la tarjeta, por sus plazos');
   // ★ 27-nov · la LISTA de cupones: categorías, creador destacado, código tapado si no es suyo, acciones sólo en los suyos

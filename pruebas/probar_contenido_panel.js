@@ -179,5 +179,35 @@ run(`
   run(`var H3 = nuevoJc({servidor: Object.assign(HBS(), {horario_bonus_hay: false, horario_bonus: null}), puede_editar: true, es_admin: true}, 'r2beat2013', 'live');`);
   ok(run(`!tabsC(H3).includes('horario_bonus') && !H3.borr.horario_bonus`), '⟲ un server sin horario: no hay pestaña');
 
+  console.log('8 · ★ 06-dic los bonos al azar (Soplón y Sapo) en Eventos x2');
+  run(`var BAS = () => Object.assign(HBS(), {bonos_azar_hay: true, bonos_azar_nombres: {soplon: 'Bono Soplón', sapo: 'Bono <b>Sapo'},
+         bonos_azar: {soplon: {activo: false, exp: 1000, desde: 22, hasta: 23, dias: ['lunes', 'martes']},
+                      sapo: {activo: true, exp: 800, desde: 20, hasta: 24, dias: ['domingo']}, de_fabrica: false, por: 'jefa', cuando: 'hoy', ahora: ['sapo']}});
+       var B = nuevoJc({servidor: BAS(), puede_editar: true, es_admin: true}, 'r2beat2013', 'live'); S.jc = B; B.tab = 'horario_bonus';`);
+  ok(run(`const h = edHorario(B); h.includes('Bono Soplón') && h.includes('Bono &lt;b&gt;Sapo') && !h.includes('<b>Sapo') && h.includes('corriendo ahora')
+       && (h.match(/data-accion="jc-ba-sw"/g) || []).length === 2 && h.includes('Apagado') && h.includes('Prendido')`),
+    'la pestaña muestra los dos bonos (escapados), cuál está prendido y cuál corre ahora');
+  ok(run(`edHorario(B).includes('data-accion="jc-ba-guardar" disabled')`), '⟲ sin cambios, «Guardar los bonos» está apagado');
+  run(`proxima = (ruta, c) => ({ok: true, d: Object.assign(BAS(), {ok: true})}); pedidos = []; accionJc({dataset: {accion: 'jc-ba-sw', k: 'soplon'}});`);
+  await run('pendiente');
+  const sw = run(`pedidos.filter(x => x.ruta === 'contenido' && x.cuerpo.clave === 'bonos_azar').map(x => x.cuerpo.valor)[0]`);
+  ok(sw && sw.soplon.activo === true && sw.sapo.activo === true && sw.soplon.exp === 1000 && !('ahora' in sw) && !('de_fabrica' in sw),
+    'un clic en «Apagado» lo PRENDE y se guarda ya (el otro bono queda como estaba)');
+  run(`cambioJc({dataset: {jc: 'ba-exp', k: 'sapo'}, value: '70000', type: 'number'}, true); accionJc({dataset: {accion: 'jc-ba-dia', k: 'sapo', d: 'sabado'}});`);
+  ok(run(`B.ba.sapo.exp === 65535 && B.ba.sapo.dias.includes('sabado') && !edHorario(B).includes('data-accion="jc-ba-guardar" disabled')`),
+    'la EXP no pasa de 65535, los días se tocan y «Guardar los bonos» se prende');
+  run(`pedidos = []; accionJc({dataset: {accion: 'jc-ba-guardar'}});`);
+  await run('pendiente');
+  ok(run(`pedidos.length === 1 && pedidos[0].cuerpo.valor.sapo.exp === 65535 && pedidos[0].cuerpo.valor.sapo.dias.includes('sabado')`),
+    '«Guardar los bonos» manda la EXP y los días nuevos');
+  run(`B.ba = null; edHorario(B); B.ba.soplon.desde = 23; B.ba.soplon.hasta = 22; pedidos = []; accionJc({dataset: {accion: 'jc-ba-guardar'}});`);
+  ok(run(`pedidos.length === 0 && /antes que/.test(B.err.bonos_azar || '')`), '⟲ «desde» después de «hasta»: no viaja y lo dice');
+  run(`var B2 = nuevoJc({servidor: BAS(), puede_editar: true, es_admin: false}, 'r2beat2013', 'live'); S.jc = B2; edHorario(B2); pedidos = [];
+       accionJc({dataset: {accion: 'jc-ba-sw', k: 'soplon'}});`);
+  ok(run(`pedidos.length === 0 && !edHorario(B2).includes('jc-ba-guardar') && edHorario(B2).includes('permiso «Eventos x2»')`),
+    '⟲ un moderador SIN el permiso los ve pero no los prende ni guarda');
+  run(`var B3 = nuevoJc({servidor: Object.assign(HBS(), {bonos_azar_hay: false}), puede_editar: true, es_admin: true}, 'r2beat2013', 'live');`);
+  ok(run(`/no están en este server/.test(edHorario(B3)) && !edHorario(B3).includes('jc-ba-sw')`), '⟲ un server sin los bonos: lo dice, sin botones');
+
   process.stdout.write(`\n✔ probar_contenido_panel: ${controles} controles, 0 fallas\n`);
 })().catch(e => { process.stdout.write(`\n✘ ${e.message}\n`); process.exit(1); });

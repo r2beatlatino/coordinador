@@ -688,7 +688,7 @@ def baneos(P, viewer, ahora=None):
     los que vencen antes primero. ⛔ Al moderador: ni logins ni cuentas con rol (como en todo el panel)."""
     ahora = int(time.time() if ahora is None else ahora)
     admin = _es_admin(P, viewer)
-    admins_login = {P._login_de(u) for u in P.admins()} - {None}
+    admins_login = {P._login_de(u) for u in P.todos_los_admins()} - {None}
     p = P._propia()
     filas = p.execute("SELECT uid, juego, desde, quien, motivo, hasta FROM baneos "
                       "WHERE hasta IS NULL OR hasta > ? ORDER BY hasta IS NULL, hasta, desde DESC LIMIT 500",
@@ -732,7 +732,7 @@ def decidir(P, viewer, d):
     inv = datos.get("invitacion")
     if isinstance(inv, dict) and not _es_admin(P, viewer):         # ⛔ al moderador, ni el login ni el de quien decidió
         inv.pop("usuario", None)
-        admins_login = {P._login_de(u) for u in P.admins()} - {None}
+        admins_login = {P._login_de(u) for u in P.todos_los_admins()} - {None}
         if inv.get("quien"):
             inv["quien"] = _quien_para(P, inv["quien"], False, admins_login)
     if codigo == 409 and isinstance(datos.get("error"), str) and not _es_admin(P, viewer):
@@ -774,13 +774,31 @@ def _quien_para(P, quien, admin, admins_login):
     return _nombre(P, r["uid"]) if r else "—"
 
 
-def auditoria(P, viewer, limite=60):
+# ★ 06-dic (Eñeños: «que la red muestre acciones como echar, cambio de contraseña, dar ítem, EXP, licencia o Rcoin»):
+#   las entradas al Coordinador tapaban todo (60 líneas = 60 «entró»). Ahora un filtro: «acciones» (lo que se le hizo
+#   a alguien: gestión, contraseñas, baneos, aprobaciones, torneos, antitrampa) · «equipo» · «entradas» · «todo».
+AUD_TIPOS = ("acciones", "equipo", "entradas", "todo")
+
+
+def tipo_de_auditoria(accion):
+    a = str(accion or "")
+    if a.startswith("entrar"):
+        return "entradas"
+    if a.startswith("equipo:"):
+        return "equipo"
+    return "acciones"
+
+
+def auditoria(P, viewer, limite=60, tipo="todo"):
     admin = _es_admin(P, viewer)
-    admins_login = {P._login_de(u) for u in P.admins()} - {None}
+    tipo = tipo if tipo in AUD_TIPOS else "todo"
+    admins_login = {P._login_de(u) for u in P.todos_los_admins()} - {None}
     filas = P._propia().execute("SELECT id, cuando, quien, accion, uid, juego, detalle FROM auditoria "
-                                "ORDER BY id DESC LIMIT ?", (500 if not admin else int(limite),)).fetchall()
+                                "ORDER BY id DESC LIMIT ?", (500 if not admin or tipo != "todo" else int(limite),)).fetchall()
     out = []
     for f in filas:
+        if tipo != "todo" and tipo_de_auditoria(f["accion"]) != tipo:
+            continue
         if not admin:
             # ★ 20-nov fase C: también lo que se hizo desde la gestión de SUS juegos («gestión · rcoin»…)
             de_gestion = str(f["accion"] or "").startswith(("gestión · ", "torneos · ", "antitrampa · "))   # ★ y los torneos / antitrampa
@@ -809,16 +827,19 @@ def equipo(P, viewer):
     def ficha(u, **extra):
         return dict({"uid": int(u), "nombre": _nombre(P, u), "usuario": P._login_de(u) or "", "vias": _vias(P, u),
                      "yo": int(u) == int(viewer)}, **extra)
-    adm = [ficha(u, rol="admin") for u in sorted(P.admins())]
+    # ★ 06-dic: el DUEÑO (admin.txt) y los ADMIN ASIGNADOS (los pone el dueño desde acá)
+    adm = ([ficha(u, rol="admin", dueno=True) for u in sorted(P.admins())]
+           + [ficha(u, rol="admin", dueno=False) for u in sorted(P.admins_asignados() - P.admins())])
     mods = [ficha(u, rol="moderador", juegos=None if js is None else sorted(js))
-            for u, js in sorted(mapa.items()) if u not in P.admins()]
-    return 200, {"admins": adm, "moderadores": mods,
+            for u, js in sorted(mapa.items()) if u not in P.todos_los_admins()]
+    return 200, {"admins": adm, "moderadores": mods, "soy_dueno": P.es_dueno(viewer),
                  "juegos": [{"id": j["id"], "nombre": j.get("corto") or j.get("nombre"),
                              "color": (j.get("panel") or {}).get("color") or "81,216,229"} for j in catalogo(P)]}
 
 
 def cambiar_equipo(P, viewer, d):
-    """POST /api/equipo {accion: juegos | agregar | quitar, uid, juegos: [...]} — sólo ADMIN, todo a la auditoría."""
+    """POST /api/equipo {accion: juegos | agregar | quitar | hacer_admin | quitar_admin, uid, juegos: [...]} — sólo ADMIN,
+    todo a la auditoría. ★ 06-dic: hacer/quitar admin, SÓLO el dueño (Eñeños: «menos el de borrarme o añadir más admins»)."""
     if not _es_admin(P, viewer):
         return 403, {"error": "Sólo un ADMIN maneja el equipo."}
     acc = str(d.get("accion") or "")
@@ -834,9 +855,35 @@ def cambiar_equipo(P, viewer, d):
     if not r:
         return 404, {"error": "Esa persona no existe."}
     if uid in P.admins():
-        return 409, {"error": "Esa cuenta es ADMIN (se maneja en admin.txt, a mano)."}
-    es_mod = uid in P.moderadores()
+        return 409, {"error": "Esa cuenta es la del dueño (se maneja en admin.txt, a mano)."}
+    es_admin2 = uid in P.admins_asignados()
     aviso = ""
+    if acc in ("hacer_admin", "quitar_admin"):
+        if not P.es_dueno(viewer):
+            return 403, {"error": "Sólo el dueño da o quita el rol de admin."}
+        if acc == "hacer_admin":
+            if es_admin2:
+                return 409, {"error": "Ya es admin."}
+            if r["estado"] != "activa":
+                return 409, {"error": "Esa cuenta no está activa."}
+            if uid in P.moderadores():
+                P.escribir_moderador(uid, False, P._login_de(viewer) or "")
+            P.escribir_admin_asignado(uid, True, P._login_de(viewer) or "")
+            P._auditar(viewer, "equipo: hacer admin", uid, None, "admin asignado (todo menos tocar admins)")
+            if not _vias(P, uid):
+                aviso = "Todavía no tiene Discord ni Google vinculado: no podrá entrar hasta vincular uno."
+        else:
+            if not es_admin2:
+                return 404, {"error": "Esa cuenta no es admin."}
+            P.escribir_admin_asignado(uid, False, P._login_de(viewer) or "")
+            P._auditar(viewer, "equipo: quitar admin", uid, None, "")
+        codigo, datos = equipo(P, viewer)
+        if aviso:
+            datos["aviso"] = aviso
+        return codigo, datos
+    if es_admin2:
+        return 409, {"error": "Esa cuenta es admin: sólo el dueño se lo quita."}
+    es_mod = uid in P.moderadores()
     if acc == "agregar":
         if es_mod:
             return 409, {"error": "Ya está en el equipo: cambie sus juegos."}
@@ -955,7 +1002,7 @@ def atender(P, H, metodo, p, d):
         if api == ["lanzamientos"]:
             return H._mandar(*lanzamientos(P, viewer))
         if api == ["auditoria"]:
-            return H._mandar(*auditoria(P, viewer))
+            return H._mandar(*auditoria(P, viewer, tipo=str(q.get("tipo") or "todo")))
         if api == ["baneos"]:
             return H._mandar(*baneos(P, viewer))
         if api == ["equipo"]:

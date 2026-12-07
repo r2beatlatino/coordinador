@@ -1280,7 +1280,87 @@ def _lista_de(cache, ruta):
 
 
 def admins():
+    """Los DUEÑOS (`admin.txt`, a mano en el servidor). ★ 06-dic: para «cualquier admin» usar `todos_los_admins()`."""
     return _lista_de(_admins, ruta_admins())
+
+
+# ★ 06-dic (Eñeños: «poder dar rol admin con permisos parecidos al mío, menos el de borrarme o añadir más admins»).
+#   Dos clases de ADMIN:
+#     · el DUEÑO: `admin.txt`, a mano en el servidor, como siempre. No se toca desde ningún panel;
+#     · el ADMIN ASIGNADO: `admins_asignados.txt` (al lado, mismo formato, ⛔ gitignorado: son cuentas reales). Lo
+#       pone y lo saca SÓLO un dueño desde «Moderadores y permisos» del Coordinador (`escribir_admin_asignado`).
+#   Un admin asignado ve y hace lo mismo que un admin (rol «admin»), MENOS: dar o quitar admins, y tocar a un dueño u
+#   otro admin (banearlo, quitarlo, cambiarle la contraseña): `puede_tocar_equipo`.
+_admins_asignados = {"ruta": None, "fecha": None, "modo": None, "uids": frozenset()}
+
+
+def ruta_admins_asignados():
+    if os.environ.get("R2_ADMIN_ASIGNADO_ARCHIVO"):
+        return os.environ["R2_ADMIN_ASIGNADO_ARCHIVO"]
+    return os.path.join(os.path.dirname(ruta_admins()), "admins_asignados.txt")
+
+
+def admins_asignados():
+    return _lista_de(_admins_asignados, ruta_admins_asignados())
+
+
+def todos_los_admins():
+    return admins() | admins_asignados()
+
+
+def es_dueno(uid):
+    try:
+        return uid is not None and int(uid) in admins()
+    except (TypeError, ValueError):
+        return False
+
+
+def puede_tocar_equipo(actor, objetivo):
+    """¿`actor` puede banear / quitar / cambiarle la contraseña a `objetivo`? Si `objetivo` no es del equipo, sí (lo
+    demás lo mira cada acción). Del equipo: el DUEÑO a cualquiera; un admin asignado sólo a moderadores; un moderador a
+    nadie del equipo."""
+    try:
+        r = rol_de(int(objetivo))
+    except (TypeError, ValueError):
+        return True
+    if r is None:
+        return True
+    if es_dueno(actor):
+        return True
+    return rol_de(actor) == "admin" and r == "moderador"
+
+
+def escribir_admin_asignado(uid, poner, quien=""):
+    """Suma (`poner=True`) o saca a `uid` de `admins_asignados.txt`, sin tocar las demás líneas. Escritura atómica.
+    -> True si cambió algo. ⛔ El que llama valida que sea un DUEÑO y audita."""
+    uid = int(uid)
+    ruta = ruta_admins_asignados()
+    lineas = []
+    if os.path.isfile(ruta):
+        with open(ruta, encoding="utf-8", errors="replace") as f:
+            lineas = f.read().splitlines()
+    nuevas, estaba = [], False
+    for cruda in lineas:
+        ident, _j = partir_linea_rol(cruda)
+        if ident and uid in _uids_de_identidad(ident):
+            estaba = True
+            if poner:
+                nuevas.append(cruda)
+            continue
+        nuevas.append(cruda)
+    if poner and not estaba:
+        nuevas.append(f"{uid}  # admin asignado desde el Coordinador por {quien or '?'}, {_ahora_txt()}")
+    if poner == estaba:
+        return False
+    os.makedirs(os.path.dirname(os.path.abspath(ruta)), exist_ok=True)
+    tmp = ruta + ".nuevo"
+    with _escribir:
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+            f.write("\n".join(nuevas) + ("\n" if nuevas else ""))
+        os.replace(tmp, ruta)
+        _admins_asignados["fecha"] = None
+    _log(f"admins_asignados.txt: uid={uid} -> {'admin' if poner else '(fuera)'} ({quien})")
+    return True
 
 
 # ★ 12-nov — LOS MODERADORES (Eñeños: dos colaboradores de EDA que aprueben cuentas sin depender de él). Rol ACOTADO:
@@ -1377,7 +1457,7 @@ def rol_de(uid):
     """'admin', 'moderador' o None. ⛔ Se pregunta en CADA pedido: sacarlo del archivo le corta el panel al instante."""
     if uid is None:
         return None
-    if int(uid) in admins():
+    if int(uid) in admins() or int(uid) in admins_asignados():
         return "admin"
     if int(uid) in moderadores():
         return "moderador"
@@ -1509,7 +1589,7 @@ def admin_lista(juego="eda", rol="admin"):
     if rol != "admin":
         # ★ el MODERADOR no ve el login de los ADMIN (es una cuenta real, como las de gm.txt): sale «ADMIN»; y de la
         #   auditoría sólo los movimientos de cuentas (no quién entró al panel)
-        ocultos = {_login_de(u) for u in admins()} - {None}
+        ocultos = {_login_de(u) for u in todos_los_admins()} - {None}
         for fila in apr + ban:
             if fila["quien"] in ocultos:
                 fila["quien"] = "ADMIN"
@@ -1574,8 +1654,8 @@ def _puede_sancionar(uid_admin, uid, pases):
         return 400, {"error": "Cuenta inválida."}
     if not _login_de(int(uid)):
         return 404, {"error": "Esa cuenta no existe."}
-    if rol != "admin" and rol_de(int(uid)) is not None:
-        return 403, {"error": "Esa cuenta la maneja un ADMIN."}
+    if not puede_tocar_equipo(uid_admin, int(uid)):                  # ★ 06-dic: un admin asignado no toca al dueño
+        return 403, {"error": "Esa cuenta la maneja un ADMIN." if rol != "admin" else "Esa cuenta es de un admin: sólo el dueño la toca."}
     return None
 
 
@@ -1676,8 +1756,8 @@ def admin_accion(uid_admin, accion, uid, juego="eda", detalle="", duracion=None)
         return 400, {"error": "Cuenta inválida."}
     if not _login_de(uid):
         return 404, {"error": "Esa cuenta no existe."}
-    if rol != "admin" and rol_de(uid) is not None:
-        return 403, {"error": "Esa cuenta la maneja un ADMIN."}
+    if not puede_tocar_equipo(uid_admin, uid):                       # ★ 06-dic: un admin asignado no toca al dueño
+        return 403, {"error": "Esa cuenta la maneja un ADMIN." if rol != "admin" else "Esa cuenta es de un admin: sólo el dueño la toca."}
     quien = _login_de(uid_admin) or f"uid {uid_admin}"
     detalle = str(detalle or "").strip()[:200]
     with _escribir:
@@ -2182,8 +2262,9 @@ def admin_restablecer_clave(uid_admin, uid):
     r = _cuentas().execute("SELECT uid, usuario FROM cuentas WHERE uid = ?", (uid,)).fetchone()
     if not r:
         return 404, {"error": "Esa cuenta no existe."}
-    if rol != "admin" and rol_de(uid) is not None:
-        return 403, {"error": "Esa cuenta es del equipo: sólo un Admin le restablece la contraseña."}
+    if not puede_tocar_equipo(uid_admin, uid):                       # ★ 06-dic: un admin asignado no toca al dueño
+        return 403, {"error": "Esa cuenta es del equipo: sólo un Admin le restablece la contraseña." if rol != "admin"
+                     else "Esa cuenta es de un admin: sólo el dueño le cambia la contraseña."}
     clave_txt = "".join(secrets.choice(_LETRAS_PROVISORIA) for _ in range(10))
     envuelta = envolver_hash(_hash_de_entrada(clave_txt, None))
     with _escribir:
