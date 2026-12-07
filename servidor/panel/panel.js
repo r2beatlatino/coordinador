@@ -2410,9 +2410,11 @@ const ROPA_FAM = ['fullset', 'head_accessory'];             // ★ igual que ges
 // ★ 27-nov: además de la ROPA, los ítems COLLAB del Excel (`colab` lo marca el Coordinador en el catálogo): tarjetas,
 //   slots, poses, auras, monturas, anillos… por sus plazos; los de uso único, una unidad (permanente). Nada con cargas.
 const esPrenda = x => /^wardrobe_/.test(String(x.familia || '')) || ROPA_FAM.includes(x.familia);
-const esRopa = x => !!(x && !x.cargas && (x.colab || esPrenda(x)) && plazosDe(x).length);
-const plazosDe = x => { const p = [...new Set((x.duraciones || []).filter(k => k in PLAZO_DIAS).map(k => PLAZO_DIAS[k]))].sort((a, b) => (a === 0) - (b === 0) || b - a); return p.length ? p : (x.colab && (x.duraciones || []).includes('PN') ? [0] : []); };
-const icCup = x => (x && x.colab && !esPrenda(x) ? 'sparkle' : 'shirt');
+// ★ 06-dic (Eñeños: «que cupones pueda generar ese y otros ítems que fueron creados» → «todo lo que no se gasta»): cualquier
+//   ítem por sus plazos (o uso único), menos lo que va por cargas. Lo decide de nuevo el servidor (`gestion._cupon_de_ropa`).
+const esRopa = x => !!(x && !x.cargas && plazosDe(x).length);
+const plazosDe = x => { const p = [...new Set((x.duraciones || []).filter(k => k in PLAZO_DIAS).map(k => PLAZO_DIAS[k]))].sort((a, b) => (a === 0) - (b === 0) || b - a); return p.length ? p : ((x.duraciones || []).includes('PN') ? [0] : []); };
+const icCup = x => (x && !esPrenda(x) ? 'sparkle' : 'shirt');
 const tieneCup = J => !!(J && J.g && J.g.ok && !esC(J) && puedeG(J, 'cupones'));
 const cupEstado = J => (J.g.cup = J.g.cup || { q: '', filas: null, elegido: null, dias: 0, cantidad: 1, usos: 1, nota: '', hecho: null, lista: null, lt: 0 });
 function edCupones(J) { return `<div id="gCup" role="tabpanel" aria-labelledby="jcTab-cupones">${cuerpoCupones(J)}</div>`; }
@@ -2421,12 +2423,12 @@ function cuerpoCupones(J) {
   const paso = (n, t, sub = '') => `<div class="caja-cab"><h3><span class="g-cup-n" aria-hidden="true">${n}</span>${t}</h3>${sub ? `<span class="sub">${sub}</span>` : ''}</div>`;
   const prenda = it
     ? `<div class="g-item-elegido"><span class="ip svg" style="--c:243,38,134">${ic(icCup(it))}</span><div><b>${esc(it.nombre)}</b><small>#${Number(it.id)}</small></div><button type="button" class="btn chico fantasma" data-accion="g-cup-otra">Elegir otra</button></div>`
-    : `<label class="campo">${ic('search', 's16')}<span class="sr">Nombre o código (ropa o collab)</span><input id="gCupQ" value="${esc(C.q)}" placeholder="Nombre o código (ropa o collab)…" autocomplete="off" spellcheck="false"></label>
-      <div class="jc-bus-res g-items" id="gCupRes" role="listbox" aria-label="Prendas">${resCupones(C)}</div>`;
+    : `<label class="campo">${ic('search', 's16')}<span class="sr">Nombre o código del ítem</span><input id="gCupQ" value="${esc(C.q)}" placeholder="Nombre o código del ítem…" autocomplete="off" spellcheck="false"></label>
+      <div class="jc-bus-res g-items" id="gCupRes" role="listbox" aria-label="Ítems">${resCupones(C)}</div>`;
   const ps = it ? plazosDe(it) : [];
   const total = (Number(C.cantidad) || 0) * (Number(C.usos) || 0);
   const listo = it && ps.includes(C.dias) && C.cantidad >= 1 && C.cantidad <= CUP_MAX && C.usos >= 1 && C.usos <= CUP_USOS_MAX;
-  const form = `<section class="caja g-cup">${paso(1, 'El ítem', 'ropa o collab')}${prenda}</section>
+  const form = `<section class="caja g-cup">${paso(1, 'El ítem', 'cualquiera que no se gaste')}${prenda}</section>
     <section class="caja g-cup"${it ? '' : ' aria-disabled="true"'}>${paso(2, 'Por cuánto tiempo', 'los plazos con que la vende la tienda')}
       ${it ? `<div class="chips" role="group" aria-label="Duración">${ps.map(d => `<button type="button" class="chipb" data-accion="g-cup-dias" data-k="${d}" aria-pressed="${d === C.dias}">${plazoTxt(d)}</button>`).join('')}</div>`
         : '<p class="tenue">Primero elija el ítem.</p>'}</section>
@@ -2443,7 +2445,7 @@ function cuerpoCupones(J) {
   const hecho = h ? `<section class="caja g-cup-hecho" aria-labelledby="gCupHecho"><div class="caja-cab"><h3 id="gCupHecho">${ic('check', 's16')}Listo: ${miles(h.codigos.length)} ${h.codigos.length === 1 ? 'cupón' : 'cupones'}</h3><span class="sub">${esc(h.txt)}</span></div>
       <textarea class="g-cup-codigos" readonly rows="${Math.min(10, Math.max(2, h.codigos.length))}" aria-label="Los códigos">${esc(h.codigos.join('\n'))}</textarea>
       <div class="accs"><button type="button" class="btn" data-accion="g-cup-copiar">${ic('copy', 's14')}Copiar todos</button><span class="tenue">Se canjean en el lobby del juego, en «Ingresar cupón».</span></div></section>` : '';
-  return `<div class="g-cup-grid"><div>${form}</div><div>${hecho}${listaCupones(J)}</div></div>`;
+  return `<div class="g-cup-grid"><div>${form}</div><div>${hecho}${registroCupones(J)}${listaCupones(J)}</div></div>`;
 }
 function resumenCup(C, total) {
   const n = Number(C.cantidad) || 0, u = Number(C.usos) || 0;
@@ -2456,7 +2458,7 @@ function resCupones(C) {
   if (C.err_q) return `<p class="tenue g-nada">${esc(C.err_q)}</p>`;
   if (!C.filas) return '<p class="tenue g-nada">Buscando…</p>';
   const ropa = C.filas.filter(esRopa);
-  if (!ropa.length) return `<p class="tenue g-nada">No hay ropa ni ítems collab con «${esc(C.q)}»${C.filas.length ? ` (hay ${miles(C.filas.length)} ítems que no se dan por acá)` : ''}.</p>`;
+  if (!ropa.length) return `<p class="tenue g-nada">No hay ítems para cupón con «${esc(C.q)}»${C.filas.length ? ` (hay ${miles(C.filas.length)} que se gastan por cargas o no tienen un plazo: no van por cupón)` : ''}.</p>`;
   return ropa.slice(0, 40).map(x => `<button type="button" data-cup-it="${Number(x.id)}"><span class="ip svg chico" style="--c:243,38,134">${ic(icCup(x))}</span><span>${esc(x.nombre)}${x.colab && !esPrenda(x) ? ' <span class="chip violeta g-cup-colab">collab</span>' : ''}</span><small>#${Number(x.id)}</small></button>`).join('');
 }
 /* ★ 27-nov (Eñeños: «que salga quién los ha creado, más remarcado; los demás no ven el código entero, pero sí su estado y
@@ -2465,6 +2467,22 @@ function resCupones(C) {
    acá sólo se dibuja. Las acciones viajan por `ref`, nunca por código. */
 const CUP_CATS = [['por_canjear', 'Por canjear'], ['usado', 'Usados'], ['cancelado', 'Cancelados']];
 const creadorTxt = c => String(c.creador || '—').replace(/^coordinador:/, '');
+// ★ 06-dic (Eñeños: «que los cupones tengan un log más visible de quién los generó, quién generó de último, quién usó»).
+//   El REGISTRO lo arma el servidor del Coordinador (`gestion._cupones_registro`) con la lista del juego: acá sólo se dibuja.
+function registroCupones(J) {
+  const R = J.g.cup.registro;
+  if (!R) return '';
+  const qPrem = x => (x.rcoin && !x.item ? `${miles(x.rcoin)} Rcoin` : `${esc(String(x.item || '—'))}${x.dias != null ? ' · ' + plazoTxt(x.dias).toLowerCase() : ''}`);
+  const u = R.ultima, up = u && (u.premios || [])[0];
+  const ultima = u ? `<p class="g-cup-reg-ult">${ic('ticket', 's16')}<span>Generó de último <b class="g-cup-reg-quien">${esc(creadorTxt(u))}</b>: ${miles(u.codigos)} ${Number(u.codigos) === 1 ? 'cupón' : 'cupones'} de «${up ? esc(up.nombre || '#' + up.item) : (u.rcoin ? miles(u.rcoin) + ' Rcoin' : '—')}»${up ? ' · ' + plazoTxt(up.dias).toLowerCase() : ''} <span class="tenue">· ${u.creado ? `${fechaEpoch(u.creado)} (${haceSeg(u.creado)})` : ''}</span></span></p>`
+    : '<p class="tenue">Todavía no se generó ningún cupón.</p>';
+  const quienes = (R.por_creador || []).length ? `<div class="g-cup-reg-bloque"><b>Quién generó</b><ul class="g-cup-reg-creadores">${R.por_creador.slice(0, 12).map(x =>
+    `<li><span class="chip violeta g-cup-creador">${ic('user', 's14')}${esc(creadorTxt(x))}</span><span>${miles(x.codigos)} ${Number(x.codigos) === 1 ? 'cupón' : 'cupones'} en ${miles(x.tandas)} ${Number(x.tandas) === 1 ? 'tanda' : 'tandas'}</span><span class="tenue">${x.ultimo ? haceSeg(x.ultimo) : ''}</span></li>`).join('')}</ul></div>` : '';
+  const canjes = `<div class="g-cup-reg-bloque"><b>Quién los usó</b>${(R.canjes || []).length ? `<ul class="g-cup-reg-canjes">${R.canjes.map(x =>
+    `<li><b>${esc(x.apodo || '#' + x.uid)}</b><span>canjeó ${qPrem(x)}</span><span class="tenue">de ${esc(creadorTxt(x))} · ${x.cuando ? haceSeg(x.cuando) : ''}</span></li>`).join('')}</ul>`
+    : '<p class="tenue">Nadie canjeó todavía.</p>'}${Number(R.usados) > Number(R.de_cupones) ? `<p class="tenue">De los ${miles(R.de_cupones)} cupones usados más nuevos (hay ${miles(R.usados)}).</p>` : ''}</div>`;
+  return `<section class="caja g-cup-registro" aria-labelledby="gCupReg"><div class="caja-cab"><h3 id="gCupReg">${ic('history', 's16')}Registro</h3><span class="sub">quién generó, el último y quién los usó</span></div>${ultima}<div class="g-cup-reg-cols">${quienes}${canjes}</div></section>`;
+}
 function listaCupones(J) {
   const C = J.g.cup, L = C.lista, cat = C.cat || 'por_canjear';
   const cab = `<div class="caja-cab"><h3>${ic('history', 's16')}Cupones</h3><button type="button" class="btn icono fantasma" data-accion="g-cup-recargar" aria-label="Actualizar" title="Actualizar">${ic('refresh', 's16')}</button></div>`;
@@ -2490,7 +2508,8 @@ function listaCupones(J) {
     const quien = !cj ? '' : cj.err ? `<small class="g-cup-err">${esc(cj.err)}</small>`
       : !cj.filas ? '<small class="tenue">Buscando…</small>'
       : `<ul class="g-cup-canjes">${cj.filas.map(x => `<li><b>${esc(x.apodo || '#' + x.uid)}</b> <span class="tenue">${x.cuando ? fechaEpoch(x.cuando) : ''}</span></li>`).join('') || '<li class="tenue">Nadie todavía.</li>'}</ul>`;
-    return `<li>${codigo}${creador}<span>${que}</span><span class="tenue">${usos}${vencido ? ' · vencido' : ''}</span><small class="tenue">${c.creado ? fechaEpoch(c.creado) : ''}${c.nota ? ' · «' + esc(c.nota) + '»' : ''}</small>${accs.length ? `<div class="accs">${accs.join('')}</div>` : ''}${quien}</li>`;
+    const usaron = (c.canjeado_por || []).length && !cj ? `<small class="g-cup-usaron">${ic('check', 's14')}Lo usó: ${c.canjeado_por.map(x => `<b>${esc(x.apodo || '#' + x.uid)}</b>`).join(', ')}${Number(c.usados) > c.canjeado_por.length ? ` y ${miles(Number(c.usados) - c.canjeado_por.length)} más` : ''}</small>` : '';
+    return `<li>${codigo}${creador}<span>${que}</span><span class="tenue">${usos}${vencido ? ' · vencido' : ''}</span><small class="tenue">Lo generó ${esc(creadorTxt(c))} · ${c.creado ? fechaEpoch(c.creado) : ''}${c.nota ? ' · «' + esc(c.nota) + '»' : ''}</small>${usaron}${accs.length ? `<div class="accs">${accs.join('')}</div>` : ''}${quien}</li>`;
   }).join('')}</ul>${ver.length > 60 ? `<p class="tenue">Se muestran los 60 más nuevos de ${miles(ver.length)}.</p>` : ''}</section>`;
 }
 async function canjesCupon(J, ref) {
@@ -2560,7 +2579,7 @@ async function cargarCupones(J) {
   C.lcargando = true;
   const r = await api(gRuta(J, 'cupones'));
   C.lcargando = false; if (S.jc !== J) return;
-  C.lista = r.ok ? r.d.cupones || [] : null; C.lerr = r.ok ? null : errTxt(r); C.lt = Date.now();
+  C.lista = r.ok ? r.d.cupones || [] : null; C.registro = r.ok ? r.d.registro || null : C.registro; C.lerr = r.ok ? null : errTxt(r); C.lt = Date.now();
   pintarCupones(J);
 }
 function generarCupones(J) {

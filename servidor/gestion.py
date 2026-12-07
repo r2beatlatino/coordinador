@@ -571,10 +571,55 @@ def _cupones_para(d, quien, admin):
     """La lista del juego, como la puede ver ESTE moderador: su `ref`, su estado, si es suyo, y el código tapado si no."""
     for c in (d.get("cupones") or []) if isinstance(d, dict) else []:
         mio = str(c.get("creador") or "") == quien
-        c.update(ref=_cupon_ref(c.get("codigo", "")), estado=_cupon_estado(c), mio=mio, ve_codigo=bool(admin or mio))
+        c.update(ref=_cupon_ref(c.get("codigo", "")), estado=_cupon_estado(c), mio=mio, ve_codigo=bool(admin or mio),
+                 _codigo=c.get("codigo", ""))                # (sólo para `_cupones_registro`: se saca antes de mandar)
         if not (admin or mio):
             c["codigo"] = _tapar(c.get("codigo", ""))
     return d
+
+
+CUP_REGISTRO_CANJES = 20      # ★ 06-dic: de cuántos cupones usados (los más nuevos) se pregunta quién los canjeó
+
+
+def _cupones_registro(url, d, quien, admin):
+    """★ 06-dic (Eñeños: «que los cupones tengan un log más visible de quién los generó, quién generó de último, quién
+    usó»). Con la lista que ya mandó el juego: la ÚLTIMA tanda (quién, cuándo, qué, cuántos códigos), cuántos generó cada
+    uno, y los ÚLTIMOS CANJES (quién usó qué y cuándo). El juego dice quién canjeó cupón por cupón (`cupones/canjes`):
+    se le pregunta por los CUP_REGISTRO_CANJES usados más nuevos, y a cada uno se le pega `canjeado_por`.
+    ⛔ El código viaja sólo entre el Coordinador y el juego; al navegador, el cupón va con su `ref` (y tapado si no es suyo)."""
+    cups = [c for c in (d.get("cupones") or []) if isinstance(c, dict)] if isinstance(d, dict) else []
+    tandas = {}
+    for c in cups:
+        k = c.get("lote") or c.get("codigo")
+        t = tandas.setdefault(k, {"creador": str(c.get("creador") or ""), "creado": c.get("creado") or 0,
+                                  "codigos": 0, "premios": c.get("premios") or [], "rcoin": c.get("rcoin") or 0})
+        t["codigos"] += 1
+        if (c.get("creado") or 0) > (t["creado"] or 0):
+            t["creado"] = c.get("creado")
+    por_creador = {}
+    for t in tandas.values():
+        x = por_creador.setdefault(t["creador"], {"creador": t["creador"], "tandas": 0, "codigos": 0, "ultimo": 0})
+        x["tandas"] += 1
+        x["codigos"] += t["codigos"]
+        x["ultimo"] = max(x["ultimo"], float(t["creado"] or 0))
+    ultima = max(tandas.values(), key=lambda t: float(t["creado"] or 0), default=None)
+    canjes = []
+    usados = sorted((c for c in cups if int(c.get("usados") or 0) > 0), key=lambda c: -float(c.get("creado") or 0))
+    for c in usados[:CUP_REGISTRO_CANJES]:
+        cod, r = _http(url, "cupones/canjes", {"codigo": c.get("_codigo") or c.get("codigo", "")}, None, quien, admin)
+        if cod != 200 or not isinstance(r, dict):
+            continue
+        filas = [x for x in (r.get("canjes") or []) if isinstance(x, dict)]
+        c["canjeado_por"] = [{"apodo": str(x.get("apodo") or ""), "uid": int(x.get("uid") or 0), "cuando": x.get("cuando")}
+                             for x in filas[:5]]
+        p = (c.get("premios") or [{}])[0]
+        for x in filas:
+            canjes.append({"apodo": str(x.get("apodo") or ""), "uid": int(x.get("uid") or 0), "cuando": x.get("cuando"),
+                           "ref": c.get("ref"), "creador": c.get("creador"), "item": p.get("nombre") or p.get("item"),
+                           "dias": p.get("dias"), "rcoin": c.get("rcoin") or 0})
+    canjes.sort(key=lambda x: -float(x.get("cuando") or 0))
+    return {"ultima": ultima, "por_creador": sorted(por_creador.values(), key=lambda x: -x["ultimo"]),
+            "canjes": canjes[:15], "de_cupones": min(len(usados), CUP_REGISTRO_CANJES), "usados": len(usados)}
 
 
 def _cupones_por_ref(url, refs, quien, admin):
@@ -612,7 +657,8 @@ def _cupon_cancelar(url, cuerpo, quien, admin):
 def _cupon_de_ropa(url, cuerpo, quien, admin):
     """★ 27-nov · el pedido de cupones, REARMADO acá: lo que mande el navegador no pasa tal cual.
     -> (cuerpo limpio, None) o (None, (código, error)). Una sola PRENDA (la tienda la vende por plazo: 7/30/365 días o
-    permanente, y no por unidades), por uno de SUS plazos; sin Rcoin; cantidad 1..CUPONES_MAX y usos 1..CUPON_USOS_MAX."""
+    permanente, y no por unidades), por uno de SUS plazos; sin Rcoin; cantidad 1..CUPONES_MAX y usos 1..CUPON_USOS_MAX.
+    ★ 06-dic: cualquier ítem que no se gaste (ya no sólo ropa/collab)."""
     try:
         item = int(str(cuerpo.get("item") or "").strip())
         cantidad = int(cuerpo.get("cantidad") or 0)
@@ -621,7 +667,7 @@ def _cupon_de_ropa(url, cuerpo, quien, admin):
     except (TypeError, ValueError):
         return None, (400, {"error": "Revise los números: ítem, cupones, usos y duración."})
     if not 0 < item < 10 ** 12:
-        return None, (400, {"error": "Elija una prenda."})
+        return None, (400, {"error": "Elija un ítem."})
     if not 1 <= cantidad <= CUPONES_MAX:
         return None, (400, {"error": f"Se generan de 1 a {CUPONES_MAX} cupones por vez."})
     if not 1 <= usos <= CUPON_USOS_MAX:
@@ -633,13 +679,16 @@ def _cupon_de_ropa(url, cuerpo, quien, admin):
     if not fila:
         return None, (400, {"error": f"El ítem {item} no está en la tienda del juego."})
     plazos = sorted({DURACION[k] for k in (fila.get("duraciones") or []) if k in DURACION})
-    colab = es_colab(fila) and not es_ropa(fila)
-    if colab and not plazos and "PN" in (fila.get("duraciones") or []):
+    if not plazos and "PN" in (fila.get("duraciones") or []):
         plazos = [0]                                  # (uso único —anillos, gemas—: una unidad, no vence)
-    #   ⛔ Un plazo que el cupón no maneja (la pose 1000265 «P1» = 1 día) NO pasa: se daría permanente.
-    if fila.get("cargas") or not plazos or not (es_ropa(fila) or colab):
-        return None, (400, {"error": f"«{fila.get('nombre') or item}» no es ropa ni un ítem collab: esta sección es sólo "
-                                     f"para eso."})
+    # ★ 06-dic (Eñeños: «que cupones pueda generar ese y otros ítems que fueron creados» → eligió «todo lo que no se
+    #   gasta»): ya no sólo ropa + la lista collab del Excel. Cualquier ítem de la tienda que se venda por plazo
+    #   (7/30/365 días, permanente) o de uso único; el juego lo entrega como una compra (`regalo.dar_item`: abre packs).
+    #   ⛔ Lo que va por CARGAS (campanas, megáfonos, impulsores) sigue afuera, y un plazo que el cupón no maneja (la pose
+    #   1000265 «P1» = 1 día) tampoco: se daría permanente.
+    if fila.get("cargas") or not plazos:
+        return None, (400, {"error": f"«{fila.get('nombre') or item}» se gasta por cargas o no tiene un plazo que el "
+                                     f"cupón pueda dar: no va por cupón."})
     if dias not in plazos:
         return None, (400, {"error": f"«{fila.get('nombre') or item}» se da por "
                                      + " / ".join("permanente" if x == 0 else f"{x} días" for x in plazos) + "."})
@@ -734,6 +783,14 @@ def pedir(CO, P, viewer, jid, entorno, metodo, ruta, query=None, cuerpo=None):
         P._auditar(viewer, f"gestión · {accion}", None, pase, ruta[:120])
     if accion == "cupones" and metodo == "GET" and ruta == "cupones" and cod == 200:
         d = _cupones_para(d, quien, admin)
+        try:
+            d["registro"] = _cupones_registro(url, d, quien, admin)    # ★ 06-dic: el log visible
+        except Exception:                                          # noqa: BLE001 — sin registro, la lista igual sale
+            d["registro"] = None
+        finally:
+            for c in d.get("cupones") or []:
+                if isinstance(c, dict):
+                    c.pop("_codigo", None)                         # ⛔ el código de verdad nunca sale de acá
     if accion.startswith("seguridad") and cod == 200 and isinstance(d, dict):
         d = _seguridad_cuentas(P, pase, ruta, d, quien)
     if ruta == "catalogo" and cod == 200 and isinstance(d, dict):     # ★ 27-nov: cuáles son collab (para Cupones)

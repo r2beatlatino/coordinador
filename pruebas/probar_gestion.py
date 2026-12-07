@@ -333,7 +333,7 @@ cod, d = callado(GE.poner_permisos, CO, P, JEFA, {"uid": MR2, "juego": "r2beat20
 ok(cod == 200 and "cupones" in d["asignables_de"]["r2beat2013"] and "cupones" not in GE.ASIGNABLES_DE["contrato1"],
    "«cupones» se asigna en R2Beat (no en GunBound)")
 cod, _ = pedir(MR2, "GET", "cupones")
-ok(cod == 200 and VISTO[-1]["ruta"].split("?")[0].endswith("/cupones"), "con el permiso: la lista pasa")
+ok(cod == 200 and any(v["ruta"].split("?")[0].endswith("/cupones") for v in VISTO[n:]), "con el permiso: la lista pasa")
 np_ = len(posts())
 cod, _ = pedir(MR2, "POST", "cupones", {"item": 30220852, "dias": 0, "cantidad": 3, "usos": 2, "nota": "sorteo",
                                         "rcoin": 50000, "modo": "uno", "codigo": "GRATIS",
@@ -342,9 +342,13 @@ ok(cod == 200 and len(posts()) == np_ + 1 and posts()[-1]["ruta"].endswith("/cup
    and posts()[-1]["cuerpo"] == {"modo": "generar", "cantidad": 3, "usos": 2, "rcoin": 0, "nota": "sorteo",
                                  "premios": [{"item": 30220852, "dias": 0, "cant": 1}]},
    "el pedido viaja REARMADO: sin Rcoin, una prenda, modo generar (lo que mande el navegador no pasa)")
-for nombre, cuerpo in (("una campana (no es ropa)", {"item": 1000200, "dias": 0, "cantidad": 1, "usos": 1}),
+# ★ 06-dic (Eñeños: «todo lo que no se gasta»): algo con plazo que NO es ropa ni collab (una pose) ahora SÍ va
+cod, _ = pedir(MR2, "POST", "cupones", {"item": 1000961, "dias": 7, "cantidad": 1, "usos": 1})
+ok(cod == 200 and posts()[-1]["cuerpo"]["premios"] == [{"item": 1000961, "dias": 7, "cant": 1}],
+   "★ 06-dic: una pose (no es ropa ni collab) va por uno de SUS plazos")
+for nombre, cuerpo in (("una campana (se gasta por cargas)", {"item": 1000200, "dias": 0, "cantidad": 1, "usos": 1}),
                        ("un ítem sin plazos", {"item": 777, "dias": 0, "cantidad": 1, "usos": 1}),
-                       ("algo con plazo que NO es ropa (una pose)", {"item": 1000961, "dias": 7, "cantidad": 1, "usos": 1}),
+                       ("la pose por un plazo que no tiene (365)", {"item": 1000961, "dias": 365, "cantidad": 1, "usos": 1}),
                        ("un plazo que la tienda no tiene (365)", {"item": 30220852, "dias": 365, "cantidad": 1, "usos": 1}),
                        ("un ítem que no existe", {"item": 123456, "dias": 0, "cantidad": 1, "usos": 1}),
                        ("0 cupones", {"item": 30220852, "dias": 0, "cantidad": 0, "usos": 1}),
@@ -408,9 +412,22 @@ ok(ajeno.get("codigo", "").startswith("AJE") and "•" in ajeno.get("codigo", ""
 ok("AJENO9876543" not in json.dumps(d), "⟲ el código ajeno no viaja en ninguna parte de la respuesta")
 ok([L[R[k]]["estado"] for k in ("MIOABCDEF12", "USADOXYZ0001", "APAGADO00001", "VIEJO0000001")]
    == ["por_canjear", "usado", "cancelado", "cancelado"], "cada uno con su estado (por canjear · usado · cancelado/vencido)")
-ok("q=" not in VISTO[-1]["ruta"], "⟲ el moderador no busca por pedazos del código (el `q` no viaja)")
+_lista_vista = lambda: [v for v in VISTO if v["ruta"].split("?")[0].endswith("/cupones")][-1]["ruta"]   # (★ 06-dic: después van los canjes del registro)
+ok("q=" not in _lista_vista(), "⟲ el moderador no busca por pedazos del código (el `q` no viaja)")
+# ★ 06-dic · el REGISTRO: el último que generó, quién generó cuánto y quién los usó — sin el código de verdad
+Rg = d.get("registro") or {}
+ok(Rg.get("ultima") and Rg["ultima"]["creador"].endswith(("modr2", "jefa")) and len(Rg.get("por_creador") or []) == 2
+   and {x["creador"] for x in Rg["por_creador"]} == {"coordinador:modr2", "coordinador:jefa"}
+   and sum(x["codigos"] for x in Rg["por_creador"]) == len(CUPONES_JUEGO),
+   "★ registro: la última tanda y cuántos generó cada uno (modr2 y la jefa)")
+ok([x["apodo"] for x in Rg.get("canjes") or []] == ["Jugador5"] and Rg["canjes"][0]["creador"] == "coordinador:modr2"
+   and L[R["USADOXYZ0001"]].get("canjeado_por") == [{"apodo": "Jugador5", "uid": 5, "cuando": 1}]
+   and not L[R["MIOABCDEF12"]].get("canjeado_por"),
+   "★ registro: quién usó cuál (y el cupón usado lo dice a la vista; ⟲ el que nadie usó, no)")
+ok(not any("_codigo" in c for c in d["cupones"]) and "USADOXYZ0001" not in json.dumps(Rg),
+   "⟲ registro: el código de verdad no viaja (ni `_codigo` ni en los canjes)")
 cod, d = pedir(JEFA, "GET", "cupones")
-ok(cod == 200 and {c["codigo"] for c in d["cupones"]} == set(R) and "q=" in VISTO[-1]["ruta"],
+ok(cod == 200 and {c["codigo"] for c in d["cupones"]} == set(R) and "q=" in _lista_vista(),
    "un ADMIN ve todos los códigos enteros (y puede buscar)")
 n = len(VISTO)
 cod, d = pedir(MR2, "GET", "cupones/canjes", query={"ref": R["AJENO9876543"]})
@@ -454,6 +471,9 @@ ok(cod == 200 and d["filas"] and d["filas"][0]["id"] == 1000995 and d["filas"][0
 cod, d = pedir(MR2, "GET", "catalogo", query={"q": "1000123"})
 ok(cod == 200 and d["filas"][0]["colab"] is False, "⟲ una tarjeta que no es del Excel no sale marcada")
 np_ = len(posts())
+cod, _ = pedir(MR2, "POST", "cupones", {"item": 1000123, "dias": 30, "cantidad": 1, "usos": 1})
+ok(cod == 200 and len(posts()) == np_ + 1, "★ 06-dic: una tarjeta que NO es collab también va (no se gasta)")
+np_ = len(posts())
 cod, _ = pedir(MR2, "POST", "cupones", {"item": 1000995, "dias": 30, "cantidad": 2, "usos": 1})
 ok(cod == 200 and posts()[-1]["cuerpo"]["premios"] == [{"item": 1000995, "dias": 30, "cant": 1}],
    "una tarjeta collab, por 30 días (uno de SUS plazos)")
@@ -462,7 +482,6 @@ ok(cod == 200 and posts()[-1]["cuerpo"]["premios"] == [{"item": 30868, "dias": 0
    "un anillo collab de uso único: una unidad, no vence")
 for nombre, cuerpo in (("la tarjeta collab por un plazo que no tiene (365)", {"item": 1000995, "dias": 365, "cantidad": 1, "usos": 1}),
                        ("el anillo por 30 días (sólo es de uso único)", {"item": 30868, "dias": 30, "cantidad": 1, "usos": 1}),
-                       ("una tarjeta que NO es collab", {"item": 1000123, "dias": 30, "cantidad": 1, "usos": 1}),
                        ("la campana aunque esté en la lista (se gasta por cargas)", {"item": 1000200, "dias": 0, "cantidad": 1, "usos": 1}),
                        ("una pose collab de «1 día» (P1: se daría permanente)", {"item": 1000265, "dias": 0, "cantidad": 1, "usos": 1})):
     np_ = len(posts())
@@ -471,7 +490,7 @@ for nombre, cuerpo in (("la tarjeta collab por un plazo que no tiene (365)", {"i
 os.remove(_colab_tmp)
 ok(GE.colab_ids() == frozenset(), "⟲ sin el archivo: ningún collab (sólo ropa, como antes)")
 cod, d = pedir(MR2, "POST", "cupones", {"item": 1000995, "dias": 30, "cantidad": 1, "usos": 1})
-ok(cod == 400, "⟲ sin la lista, la tarjeta vuelve a no poder darse")
+ok(cod == 200, "★ 06-dic: sin la lista collab la tarjeta IGUAL se da (la regla ya no depende del Excel: no se gasta)")
 GE._COLAB.update(ruta=os.path.join(os.path.dirname(GE.__file__), "cupones_colab.json"), fecha=None)
 ok(len(GE.colab_ids()) > 100 and "servidor/cupones_colab.json" in open(
     os.path.join(os.path.dirname(os.path.dirname(GE.__file__)), "herramientas", "contenedores", "cuentas.Dockerfile"),
