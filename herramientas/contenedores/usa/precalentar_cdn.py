@@ -8,6 +8,7 @@ Cloudflare ANTES de que lleguen los jugadores. Corre EN el VPS de USA. Es el `he
                                                     la versión de GunBound y la de EDA del ensayo
     python3 precalentar_cdn.py --r2beat <release>   sólo esa release del 2013
     python3 precalentar_cdn.py --gunbound | --eda   sólo ese juego
+    python3 precalentar_cdn.py --loveritmo          ★ 11-dic: Love Ritmo (154.646 archivos, 5,9 GB: muchos chiquitos)
 
 ⛔ REGLA (Eñeños, 18-nov: «que siempre funcione así durante parches»): cada vez que se publica algo —una release del
    2013, una versión de GunBound o de EDA, el launcher— se precalienta ANTES de anunciarlo. La tarea de EDA
@@ -109,8 +110,9 @@ def main():
     ap.add_argument("--r2beat", action="append", default=[])
     ap.add_argument("--gunbound", action="store_true")
     ap.add_argument("--eda", action="store_true")
+    ap.add_argument("--loveritmo", action="store_true")
     a = ap.parse_args()
-    todo = not (a.r2beat or a.gunbound or a.eda)
+    todo = not (a.r2beat or a.gunbound or a.eda or a.loveritmo)
     ok = True
     rels = a.r2beat
     if todo:
@@ -125,6 +127,10 @@ def main():
     if todo or a.eda:
         e = carga_jws(f"{ENSAYO}/eda/manifiesto.jws")
         ok &= precalentar(f"EDA {e['version']}", entradas_de(e["files"], e["base"]))
+    if todo or a.loveritmo:
+        # (la de prueba usa los MISMOS archivos: misma `base`; si algún día cambia, se suma acá)
+        lr = carga_jws(f"{ENSAYO}/loveritmo/lista.jws")
+        ok &= precalentar(f"Love Ritmo {lr['version']}", entradas_de(lr["files"], lr["base"]))
     sys.exit(0 if ok else 1)
 
 
