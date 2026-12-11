@@ -68,6 +68,11 @@ ASIGNABLES = {
     # ★ 05-dic (Eñeños: «¿puede ser un permiso asignable?»): la pestaña «Eventos x2» del contenido — el horario bonus
     #   (EXP / RCoin x2 de TODO el server). Lo chequea `contenido.puede_horario`; el ADMIN lo tiene siempre.
     "horario_bonus": ("Eventos x2: cambiar el horario bonus (EXP y RCoin de todo el server)", None),
+    # ★ 11-dic (Eñeños: «el panel viejo tenía gestión de círculos… para ver si hacen trampa donándose con cuentas nuevas o
+    #   revertir la EXP de círculo por donación con base a trampa»). MIRAR los círculos es de BASE («ver»); quitar la EXP
+    #   que donaron unos jugadores y tocar la imagen del círculo se asignan. Rutas del juego: `panel_admin.circulo*`.
+    "circulos": ("Círculos: quitar la EXP que donaron cuentas tramposas", None),
+    "circulo/imagen": ("Círculos: quitar o bloquear la imagen de un círculo", None),
 }
 # ★ 26-nov: acciones que NO se asignan: sólo un ADMIN (el permiso no existe para un moderador).
 SOLO_ADMIN = {"seguridad/ajustes": "Cambiar los interruptores de seguridad (topes por PC / IP, baneo por PC)",
@@ -86,7 +91,7 @@ RED = "_red"                       # la «fila» de los permisos de toda la red 
 ASIGNABLES_RED = ("clave",)
 # lo que se puede asignar en cada tipo de servidor
 ASIGNABLES_DE = {"r2beat": ("rcoin", "exp", "item/dar", "item/quitar", "apodo", "licencia", "gorila", "chat", "torneos",
-                            "seguridad", "cupones", "gm_npc", "horario_bonus"),
+                            "seguridad", "cupones", "gm_npc", "horario_bonus", "circulos", "circulo/imagen"),
                  "contrato1": ("moneda",)}
 _MONEDA_ID = re.compile(r"^[a-z0-9_]{1,20}$")
 CUPOS = ("rcoin", "exp")
@@ -151,6 +156,12 @@ RUTAS = [
     # ★ 04-dic: «Dar un ítem» A TODOS los activos (regalo_global.py del juego) — SOLO_ADMIN
     ("GET", r"regalo_global", "item/dar_todos"),
     ("POST", r"regalo_global", "item/dar_todos"),
+    # ★ 11-dic: los CÍRCULOS (panel_admin.circulos_panel / circulo_panel / quitar_aporte / imagen_circulo del juego).
+    #   Los POST los rearma `_circulo` (sólo los campos que el juego entiende). La imagen: `logo_circulo`.
+    ("GET", r"circulos", "ver"),
+    ("GET", rf"circulo/{_N}", "ver"),
+    ("POST", rf"circulo/{_N}/quitar_aporte", "circulos"),
+    ("POST", rf"circulo/{_N}/imagen", "circulo/imagen"),
 ]
 _RUTAS = [(m, re.compile(r"^" + p + r"$"), a) for m, p, a in RUTAS]
 _ID = r"[A-Za-z0-9_.-]{1,40}"
@@ -794,6 +805,73 @@ def _seguridad_cuentas(P, pase, ruta, d, quien):
     return d
 
 
+CIRCULO_UIDS_MAX = 200
+
+
+def _num(v):
+    """Un entero de verdad (no un booleano ni un texto con letras) -> int; si no, ValueError."""
+    if isinstance(v, bool) or not isinstance(v, (int, str)) or not re.fullmatch(r"\d{1,12}", str(v).strip()):
+        raise ValueError(v)
+    return int(str(v).strip())
+
+
+def _circulo(ruta, cuerpo):
+    """★ 11-dic: el cuerpo de las acciones de círculo, REARMADO: sólo lo que el juego entiende y con su forma.
+    quitar_aporte {uids, simular, bajar_nivel, quitar_dinero, exp?} · imagen {quitar, bloquear: true|false|null, motivo}.
+    -> (cuerpo, None) o (None, (código, error))."""
+    c = cuerpo if isinstance(cuerpo, dict) else {}
+    if ruta.endswith("/quitar_aporte"):
+        uids = c.get("uids")
+        if not isinstance(uids, list) or not uids or len(uids) > CIRCULO_UIDS_MAX:
+            return None, (400, {"error": "Marque al menos un jugador."})
+        try:
+            uids = sorted({_num(u) for u in uids})
+        except ValueError:
+            return None, (400, {"error": "Jugadores inválidos."})
+        exp = c.get("exp")
+        if exp in (None, ""):
+            exp = None
+        else:
+            try:
+                exp = _num(exp)
+            except ValueError:
+                return None, (400, {"error": "La EXP a quitar tiene que ser un número entero, 0 o más."})
+        return {"uids": uids, "simular": c.get("simular") is True, "bajar_nivel": c.get("bajar_nivel") is True,
+                "quitar_dinero": c.get("quitar_dinero") is True, "exp": exp}, None
+    bloquear = c.get("bloquear")
+    if bloquear not in (True, False, None):
+        return None, (400, {"error": "bloquear: sí, no o sin tocar."})
+    if c.get("quitar") is not True and bloquear is None:
+        return None, (400, {"error": "Nada que hacer: quitar la imagen o bloquear la subida."})
+    return {"quitar": c.get("quitar") is True, "bloquear": bloquear, "motivo": str(c.get("motivo") or "").strip()[:200]}, None
+
+
+def logo_circulo(CO, P, viewer, jid, entorno, cid):
+    """★ 11-dic: la imagen de un círculo, para la ficha del panel. La página del panel sólo carga imágenes propias
+    (`img-src 'self'`): el Coordinador la trae de la API del juego —la MISMA máquina que su panel interno,
+    `…/api/circulo/<id>/logo`, que es pública— y la entrega como suya. -> (código, bytes | dict, tipo)."""
+    if not _juego_ok(CO, P, viewer, jid) or "ver" not in permisos(P, viewer, jid)["acciones"]:
+        return 404, {"error": "no existe"}, None
+    j = next((x for x in CO.catalogo(P) if x["id"] == jid), None)
+    pase = ((j or {}).get("pases") or {}).get(entorno) if entorno in ("live", "test") else None
+    tipo, url = fuentes().get(pase or "", (None, ""))
+    if tipo != "r2beat" or "/api/interno/" not in url or not re.fullmatch(_N, str(cid)):
+        return 404, {"error": "no existe"}, None
+    full = url.split("/api/interno/", 1)[0] + f"/api/circulo/{int(cid)}/logo"
+    try:
+        with urllib.request.urlopen(urllib.request.Request(full, headers={"User-Agent": "enenos-coordinador"}),
+                                    timeout=TIMEOUT) as r:
+            ct = (r.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            datos = r.read((2 << 20) + 1)
+    except urllib.error.HTTPError as e:
+        return (404, {"error": "sin imagen"}, None) if e.code == 404 else (503, {"error": "El juego no contesta."}, None)
+    except (OSError, ValueError):
+        return 503, {"error": "El servidor del juego no contesta ahora."}, None
+    if ct not in ("image/webp", "image/png", "image/jpeg", "image/gif") or len(datos) > (2 << 20):
+        return 404, {"error": "sin imagen"}, None
+    return 200, datos, ct
+
+
 def pedir(CO, P, viewer, jid, entorno, metodo, ruta, query=None, cuerpo=None):
     """-> (código, datos). `ruta` = la del panel del juego (`usuario/123/rcoin`)."""
     if not _juego_ok(CO, P, viewer, jid):
@@ -845,6 +923,10 @@ def pedir(CO, P, viewer, jid, entorno, metodo, ruta, query=None, cuerpo=None):
             q = {"codigo": next(iter(cups.values()))["codigo"]}
         elif not admin:
             q.pop("q", None)        # ⛔ buscar por pedazos del código lo destaparía de a una letra: sólo un ADMIN busca
+    if accion in ("circulos", "circulo/imagen") and metodo == "POST":   # ★ 11-dic: los círculos (ver `_circulo`)
+        cuerpo, mal = _circulo(ruta, cuerpo)
+        if mal:
+            return mal
     if accion == "gm_npc" and metodo == "POST":                 # ★ 27-nov: sólo el NPC / el usn (ver `_gm_npc`)
         cuerpo, mal = _gm_npc(ruta, cuerpo)
         if mal:
