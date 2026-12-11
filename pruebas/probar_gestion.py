@@ -78,6 +78,9 @@ CUPONES_JUEGO = [
     {"codigo": "VIEJO0000001", "creador": "coordinador:modr2", "usos": 1, "usados": 0, "activo": False, "vence": 1.0, "nota": ""}]
 
 
+LOGO = b"RIFF\x1a\x00\x00\x00WEBPVP8L" + b"\x00" * 14      # ★ 11-dic: «la imagen de un círculo»
+
+
 def respuesta():
     return {"filas": [{"uid": 5, "nick": "Jugador5", "pais": "PE", **PRIVADOS,
                        "datos": dict(PRIVADOS), "sesiones": [dict(PRIVADOS, inicio=1)]}], "total": 1,
@@ -104,6 +107,16 @@ class Juego(BaseHTTPRequestHandler):
                           "admin": self.headers.get("X-Coordinador-Admin"), "cuerpo": cuerpo})
 
     def do_GET(self):
+        if self.path.split("?")[0] in ("/api/circulo/12/logo", "/api/circulo/13/logo"):   # ★ 11-dic: la imagen (pública)
+            with LOCK:
+                VISTO.append({"ruta": self.path, "ficha": self.headers.get("X-Ficha-Interna"), "cuerpo": None})
+            b = LOGO if "/12/" in self.path else b"<html>no</html>"
+            self.send_response(200)
+            self.send_header("Content-Type", "image/webp" if "/12/" in self.path else "text/html")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+            return
         if self.headers.get("X-Ficha-Interna") != FICHA:
             return self._mandar(404, {"error": "no existe"})
         self._anotar()
@@ -666,6 +679,8 @@ for lista in (None, "", "inválido", str(MR2), f" {JEFA + 1}, 00{JEFA}, {MR2} ")
             vale = {("r2beat2013", "POST", "cupones/cancelar"): {"refs": [GE._cupon_ref("MIOABCDEF12")], "accion": "cancelar"},
                     ("r2beat2013", "POST", "cupones"): {"item": 30220852, "dias": 0, "cantidad": 1, "usos": 1},
                     ("r2beat2013", "POST", "gmnpc"): {"npc": "king"},                      # ★ 27-nov: ídem GM NPC
+                    ("r2beat2013", "POST", "circulo/5/quitar_aporte"): {"uids": [5], "simular": True},   # ★ 11-dic: círculos
+                    ("r2beat2013", "POST", "circulo/5/imagen"): {"quitar": True},
                     ("r2beat2013", "POST", "gmnpc/cerrar"): {"usn": 5}}.get((jid, metodo, ruta), {})
             qq = {"ref": GE._cupon_ref("MIOABCDEF12")} if (jid, ruta) == ("r2beat2013", "cupones/canjes") else None
             cod, d = pedir(JEFA, metodo, ruta, vale if metodo == "POST" else None, juego=jid, query=qq)
@@ -685,6 +700,67 @@ for lista in (None, "", "inválido", str(MR2), f" {JEFA + 1}, 00{JEFA}, {MR2} ")
 
 cod, _ = callado(GE.poner_permisos, CO, P, JEFA, {"uid": MGB, "juego": "gunbound", "acciones": ["licencia"]})
 ok(cod == 400, "⟲ licencia no se asigna a contrato1")
+
+print("10 · ★ 11-dic los CÍRCULOS: mirar es de base; quitar la EXP y la imagen se asignan; los cuerpos se rearman")
+os.environ["R2_VEN_IPS"] = ""
+cod, _ = callado(GE.poner_permisos, CO, P, JEFA, {"uid": MR2, "juego": "r2beat2013", "acciones": ["licencia"]})
+for ruta in ("circulos", "circulo/12"):
+    cod, d = pedir(MR2, "GET", ruta)
+    ok(cod == 200 and VISTO[-1]["ruta"].split("?")[0].endswith(ruta) and sin_privados(d),
+       f"moderador sin nada asignado MIRA {ruta} (base) y sin privados (la «misma IP» no le llega)")
+for ruta, cuerpo in (("circulo/12/quitar_aporte", {"uids": [5], "simular": True}), ("circulo/12/imagen", {"quitar": True})):
+    n = len(VISTO)
+    cod, _ = pedir(MR2, "POST", ruta, cuerpo)
+    ok(cod == 403 and len(VISTO) == n, f"⟲ {ruta} sin el permiso: 403 y no viaja")
+cod, d = callado(GE.poner_permisos, CO, P, JEFA, {"uid": MR2, "juego": "r2beat2013", "acciones": ["circulos"]})
+ok(cod == 200 and {"circulos", "circulo/imagen"} <= set(d["asignables_de"]["r2beat2013"])
+   and "circulos" not in GE.ASIGNABLES_DE["contrato1"], "«circulos» y «circulo/imagen» se asignan en R2Beat (no en el contrato)")
+cod, _ = pedir(MR2, "POST", "circulo/12/quitar_aporte", {"uids": ["7", 5, 5], "simular": True, "bajar_nivel": "sí",
+                                                         "quitar_dinero": True, "exp": "", "colar": "x", "uid": 1})
+ok(cod == 200 and VISTO[-1]["ruta"].endswith("circulo/12/quitar_aporte")
+   and VISTO[-1]["cuerpo"] == {"uids": [5, 7], "simular": True, "bajar_nivel": False, "quitar_dinero": True, "exp": None},
+   "con «circulos»: pasa REARMADO (uids enteros sin repetir, sólo booleanos de verdad, sin campos colados)")
+cod, _ = pedir(MR2, "POST", "circulo/12/quitar_aporte", {"uids": [9], "simular": False, "exp": 1500})
+ok(cod == 200 and VISTO[-1]["cuerpo"] == {"uids": [9], "simular": False, "bajar_nivel": False, "quitar_dinero": False, "exp": 1500},
+   "aplicar de verdad (simular: false) y la EXP a mano")
+for mal, que in (({"uids": []}, "sin jugadores"), ({"uids": [True]}, "un booleano como jugador"), ({"uids": ["5x"]}, "un jugador con letras"),
+                 ({"uids": [-3]}, "un jugador negativo"), ({"uids": list(range(1, 202))}, "más de 200 jugadores"),
+                 ({"uids": [5], "exp": -1}, "EXP negativa"), ({"uids": [5], "exp": "mucha"}, "EXP con letras"), ({}, "cuerpo vacío")):
+    n = len(VISTO)
+    cod, _ = pedir(MR2, "POST", "circulo/12/quitar_aporte", mal)
+    ok(cod == 400 and len(VISTO) == n, f"⟲ {que}: 400 y no viaja")
+n = len(VISTO)
+cod, _ = pedir(MR2, "POST", "circulo/12/imagen", {"quitar": True})
+ok(cod == 403 and len(VISTO) == n, "⟲ «circulos» no alcanza para la imagen: 403 y no viaja")
+callado(GE.poner_permisos, CO, P, JEFA, {"uid": MR2, "juego": "r2beat2013", "acciones": ["circulo/imagen"]})
+cod, _ = pedir(MR2, "POST", "circulo/12/imagen", {"quitar": True, "bloquear": True, "motivo": " obscena ", "colar": 1})
+ok(cod == 200 and VISTO[-1]["cuerpo"] == {"quitar": True, "bloquear": True, "motivo": "obscena"},
+   "con «circulo/imagen»: quitar y bloquear, rearmado")
+cod, _ = pedir(MR2, "POST", "circulo/12/imagen", {"bloquear": False})
+ok(cod == 200 and VISTO[-1]["cuerpo"] == {"quitar": False, "bloquear": False, "motivo": ""}, "desbloquear (bloquear: false) también")
+for mal, que in (({"bloquear": "sí"}, "bloquear con texto"), ({"quitar": "true"}, "quitar con texto (nada que hacer)"), ({}, "nada que hacer")):
+    n = len(VISTO)
+    cod, _ = pedir(MR2, "POST", "circulo/12/imagen", mal)
+    ok(cod == 400 and len(VISTO) == n, f"⟲ imagen: {que}: 400 y no viaja")
+n = len(VISTO)
+cod, _ = pedir(MR2, "POST", "circulo/12/quitar_aporte", {"uids": [5], "simular": True})
+ok(cod == 403 and len(VISTO) == n, "⟲ y ya sin «circulos»: quitar EXP vuelve a dar 403")
+for ruta in ("circulos", "circulo/12/quitar_aporte"):
+    cod, _ = pedir(JEFA, "GET" if ruta == "circulos" else "POST", ruta, None if ruta == "circulos" else {"uids": [5]}, juego="gunbound")
+    ok(cod == 404, f"⟲ un juego del contrato (GunBound) no tiene {ruta}: 404")
+print("10b · la IMAGEN de un círculo la trae el Coordinador (la página sólo carga imágenes propias)")
+n = len(VISTO)
+cod, b, tipo = callado(GE.logo_circulo, CO, P, MR2, "r2beat2013", "live", "12")
+ok(cod == 200 and b == LOGO and tipo == "image/webp" and VISTO[-1]["ruta"] == "/api/circulo/12/logo" and not VISTO[-1]["ficha"],
+   "moderador del juego: la imagen llega, pedida a la API pública del juego y SIN la ficha interna")
+cod, _, tipo = callado(GE.logo_circulo, CO, P, MR2, "r2beat2013", "live", "13")
+ok(cod == 404 and tipo is None, "⟲ si el juego no devuelve una imagen (un HTML): 404, no se reenvía")
+for viewer, jid, cid, que in ((MGB, "r2beat2013", "12", "el moderador de OTRO juego"), (VIEJO, "r2beat2013", "12", "el moderador de formato viejo"),
+                              (JEFA, "gunbound", "12", "un juego del contrato"), (JEFA, "r2beat2013", "12/../x", "un número raro"),
+                              (JEFA, "r2beat2013", "12", None)):
+    n = len(VISTO)
+    cod, _, _ = callado(GE.logo_circulo, CO, P, viewer, jid, "test" if que is None else "live", cid)
+    ok(cod == 404 and len(VISTO) == n, f"⟲ {que or 'un entorno sin servidor (TEST)'}: 404 y no se pide nada")
 
 juego_srv.shutdown()
 P.cerrar_conexiones()

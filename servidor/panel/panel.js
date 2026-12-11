@@ -803,8 +803,8 @@ function nombresDe(J, mes) {
   mes.dias.forEach(x => [...(x.premios || []), ...(x.si_no || [])].forEach(p => { if (p.item != null && p.nombre) J.nombres[p.item] = p.nombre; }));
 }
 const tabsC = J => [...(J.d.pagina_local ? ['pagina'] : []), ...(J.d.servidor ? ['asistencia', 'ruleta', 'lucky_star', ...(J.d.servidor.horario_bonus ? ['horario_bonus'] : []), 'tira'] : []), ...(J.d.lanzamiento ? ['lanzamiento'] : [])];
-const tabsJc = J => [...(J.g && J.g.ok ? ['resumen', 'personas', ...(tieneSeg(J) ? ['seguridad'] : []), ...(tieneCup(J) ? ['cupones'] : []), ...(tieneGmn(J) ? ['gmnpc'] : [])] : []), ...(J.t ? ['torneos'] : []), ...tabsC(J)];      // ★ fase C: la gestión, primero (★ y los torneos)
-const puedeJc = (J, k) => (k === 'resumen' || k === 'personas' || k === 'seguridad' || k === 'cupones' || k === 'gmnpc' ? false : k === 'lanzamiento' ? !!J.d.es_admin : k === 'horario_bonus' ? hbPuede(J) : !!J.d.puede_editar);
+const tabsJc = J => [...(J.g && J.g.ok ? ['resumen', 'personas', ...(tieneSeg(J) ? ['seguridad'] : []), ...(tieneCirc(J) ? ['circulos'] : []), ...(tieneCup(J) ? ['cupones'] : []), ...(tieneGmn(J) ? ['gmnpc'] : [])] : []), ...(J.t ? ['torneos'] : []), ...tabsC(J)];      // ★ fase C: la gestión, primero (★ y los torneos)
+const puedeJc = (J, k) => (k === 'resumen' || k === 'personas' || k === 'seguridad' || k === 'circulos' || k === 'cupones' || k === 'gmnpc' ? false : k === 'lanzamiento' ? !!J.d.es_admin : k === 'horario_bonus' ? hbPuede(J) : !!J.d.puede_editar);
 const suciasJc = J => Object.keys(J.borr).filter(k => puedeJc(J, k) && ser(J.borr[k]) !== J.orig[k]);
 const juegoCat = jid => S.catalogo.find(x => x.id === jid) || S.juegos.find(x => x.id === jid) || { id: jid, nombre: jid, color: '' };
 const envTxt = env => ENV_TXT[env] || 'PROD';
@@ -855,7 +855,7 @@ async function vistaJuego(jid, env, tab, sel) {
   if (!r.ok) S.jc.cErr = (r.d && (r.d.error || r.d.texto)) || `Error ${r.status}`;
   const ts = tabsJc(S.jc);
   S.jc.tab = ts.includes(tab) ? tab : ts[0] || null;
-  S.jc.sel = S.jc.tab === 'personas' && selOk(S.jc, sel) ? sel : null;
+  S.jc.sel = (S.jc.tab === 'personas' && selOk(S.jc, sel)) || (S.jc.tab === 'circulos' && /^\d{1,12}$/.test(String(sel || ''))) ? sel : null;   // ★ 11-dic: y la ficha de un círculo
   pintarJ();
 }
 function cabJuego(j, env, J) {
@@ -887,7 +887,7 @@ function pintarJ(foco) {
       <div id="jcCuerpo"></div>` : `<section class="caja" style="max-width:560px;margin:8px auto 0">${vacio('Todavía no hay nada para manejar aquí', J.g && J.g.mios && J.g.mios.gestionable ? `El servidor ${envTxt(J.env)} todavía no está conectado al Coordinador: ni su gestión (tablero y personas) ni el contenido del launcher.` : esc(J.d.sin_servidor || 'Este servidor todavía no tiene gestión ni contenido dinámico en el Coordinador.'), '<a class="btn chico" href="#/juegos">Volver a los juegos</a>')}</section>`) +
     (ts.length && !(J.g && J.g.ok) ? `<p class="jc-fase">${ic('info', 's14')}<span>${J.g && J.g.mios && J.g.mios.gestionable ? `El servidor ${envTxt(J.env)} de este juego todavía no se puede gestionar desde el Coordinador: por ahora, sólo el contenido del launcher.` : 'La gestión de este juego (tablero y personas) todavía no está conectada al Coordinador: por ahora, sólo el contenido del launcher.'}</span></p>` : '');
   if (!ts.length) return;
-  const h = `#/j/${J.jid}/${J.env}/${J.tab}${J.tab === 'personas' && J.sel ? '/' + J.sel : ''}`;
+  const h = `#/j/${J.jid}/${J.env}/${J.tab}${(J.tab === 'personas' || J.tab === 'circulos') && J.sel ? '/' + J.sel : ''}`;
   if (S.ruta !== h) { S.ruta = h; try { history.replaceState(null, '', h); } catch (err) { /* nada */ } }
   pintarAccJ();
   pintarCuerpoJ(foco);
@@ -917,11 +917,16 @@ function pintarCuerpoJ(foco) {
     return;
   }
   if (esG(J.tab)) {                                        // ★ fase C
-    c.innerHTML = J.tab === 'resumen' ? edTablero(J) : J.tab === 'seguridad' ? edSeguridad(J) : J.tab === 'cupones' ? edCupones(J) : J.tab === 'gmnpc' ? edGmNpc(J) : edPersonas(J);
+    c.innerHTML = J.tab === 'resumen' ? edTablero(J) : J.tab === 'seguridad' ? edSeguridad(J) : J.tab === 'circulos' ? edCirculos(J) : J.tab === 'cupones' ? edCupones(J) : J.tab === 'gmnpc' ? edGmNpc(J) : edPersonas(J);
     if (J.tab === 'cupones') { montarCupones(J); if (!J.g.cup || !J.g.cup.lt || Date.now() - J.g.cup.lt > 30000) cargarCupones(J); }      // ★ 27-nov
     if (J.tab === 'gmnpc' && (!J.g.gmn || !J.g.gmn.lt || Date.now() - J.g.gmn.lt > 30000)) cargarGmNpc(J);      // ★ 27-nov: GM NPC
     if (J.tab === 'resumen') { pintarTableroCab(J); if (Date.now() - J.g.t > 10000) cargarTablero(J); }
     if (J.tab === 'seguridad' && (!J.g.seg || Date.now() - (J.g.seg.t || 0) > 15000)) cargarSeguridad(J);      // ★ 26-nov
+    if (J.tab === 'circulos') {                              // ★ 11-dic: los círculos (la lista o la ficha de uno)
+      const C = circEstado(J), F = J.sel ? C.fichas[String(J.sel)] : null;
+      if (J.sel) { if (!F || !F.k || Date.now() - (F.t || 0) > 30000) cargarCirculo(J, J.sel); }
+      else if (!C.t || Date.now() - C.t > 30000) cargarCirculos(J);
+    }
     if (J.tab === 'personas' && J.sel) { const F = J.g.fichas[String(J.sel)]; if (!F || !F.f || F.dias !== J.g.dias) cargarFicha(J, J.sel); }
     if (J.tab === 'personas' && !J.sel && J.g.q && !J.g.res) buscarPersonas(J, J.g.q);
     if (foco) { const f = $(foco); if (f) f.focus(); } else if (J.tab === 'personas' && !J.sel) { const f = $('#gBusq'); if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); } }
@@ -2112,7 +2117,7 @@ function accionJc(a) {
   const J = S.jc; if (!J) return;
   const i = Number(a.dataset.i), k = a.dataset.accion;
   if (k.startsWith('jc-pg-')) return accionPagina(J, a);
-  if (k === 'jc-tab') { if (J.tab !== a.dataset.k || (J.tab === 'personas' && J.sel)) { J.tab = a.dataset.k; J.sel = null; const tecla = document.activeElement && document.activeElement.matches('[role="tab"]:focus-visible'); pintarJ(tecla || !esG(J.tab) ? `#jcTab-${J.tab}` : null); } return; }
+  if (k === 'jc-tab') { if (J.tab !== a.dataset.k || ((J.tab === 'personas' || J.tab === 'circulos') && J.sel)) { J.tab = a.dataset.k; J.sel = null; const tecla = document.activeElement && document.activeElement.matches('[role="tab"]:focus-visible'); pintarJ(tecla || !esG(J.tab) ? `#jcTab-${J.tab}` : null); } return; }
   if (k === 'jc-publicar') return publicarJ();
   if (k === 'jc-descartar') return descartarJ();
   if (k === 'jc-dia') { J.dia = a.dataset.f; J.alcance = null; $$('.lc-dia').forEach(b => { const on = b.dataset.f === J.dia; b.classList.toggle('sel', on); b.setAttribute('aria-pressed', on); }); repintarDia(J); pintarPreviaJ(); return; }
@@ -2263,7 +2268,7 @@ function elegirItem(id) {
    hacer lo dice `gestion/mios` (acciones y cupos): un botón que no puede usar se ve apagado, con «Lo asigna un ADMIN».
    ⛔ A un moderador el Coordinador le saca IP, login y «misma IP»: nada de esto se rompe si faltan.
    ══════════════════════════════════════════════════════════════════════════════════════════════ */
-const G_TABS = ['resumen', 'personas', 'seguridad', 'cupones', 'gmnpc'];
+const G_TABS = ['resumen', 'personas', 'seguridad', 'circulos', 'cupones', 'gmnpc'];
 JC_TABS.resumen = ['Tablero', 'dash'];
 JC_TABS.personas = ['Personas', 'users'];
 const esG = k => G_TABS.includes(k);
@@ -2984,6 +2989,295 @@ async function cargarPcs(J, uid) {
   if (J.tab === 'personas' && String(J.sel) === k) repintarFicha(J);
 }
 
+/* ══════════════ ★ 11-dic · CÍRCULOS (R2Beat 2013) — Eñeños: «el panel viejo tenía gestión de círculos… para ver si hacen
+   trampa donándose con cuentas nuevas o revertir ciertos casos de EXP de círculo por donación con base a trampa». El abuso:
+   crear cuentas NUEVAS y donarle al propio círculo para subirlo de nivel. Rutas del juego: `panel_admin.circulos_panel` (la
+   lista), `circulo_panel` (la ficha), `quitar_aporte` y `imagen_circulo`. MIRAR es de BASE; quitar la EXP («circulos») y
+   tocar la imagen («circulo/imagen») se asignan. Quitar SIEMPRE calcula primero (`simular`) y recién después confirma.
+   ⛔ «misma IP» (`comparte_ip`) le llega sólo a un ADMIN de R2_VEN_IPS: todo anda sin ella. ══ */
+JC_TABS.circulos = ['Círculos', 'circles'];
+const tieneCirc = J => !!(J && J.g && J.g.ok && !esC(J));
+const circEstado = J => (J.g.circ = J.g.circ || { q: '', filtro: '', orden: 'exp', filas: null, dias: 7, t: 0, err: null, fichas: {} });
+const urlCirc = (J, id) => `#/j/${esc(J.jid)}/${J.env}/circulos${id != null ? '/' + Number(id) : ''}`;
+const pctDe = (a, b) => (b > 0 ? Math.min(100, Math.round((100 * a) / b)) : 0);
+const plural = (n, uno, varios) => `${miles(n)} ${Number(n) === 1 ? uno : varios}`;
+/* cuánto «huele»: cuentas nuevas pesan más que la EXP sin explicar, y ésta más que lo donado por los que se fueron */
+const sospecha = k => (Number(k.nuevos) || 0) * 4 + (k.exp_sin_explicar > 0 ? 2 : 0) + (k.donado_ex > 0 ? 1 : 0);
+const CIRC_FILTROS = [['', 'Todos'], ['nuevas', 'Con cuentas nuevas'], ['sin_explicar', 'EXP sin explicar'], ['afuera', 'Donado por ex-miembros']];
+const circFiltra = (k, f) => (f === 'nuevas' ? k.nuevos > 0 : f === 'sin_explicar' ? k.exp_sin_explicar > 0 : f === 'afuera' ? k.donado_ex > 0 : true);
+
+async function cargarCirculos(J) {
+  const C = circEstado(J); if (C.cargando) return;
+  C.cargando = true;
+  const r = await api(gRuta(J, 'circulos' + (C.q ? '?q=' + encodeURIComponent(C.q) : '')));
+  C.cargando = false;
+  if (S.jc !== J) return;
+  C.filas = r.ok ? r.d.filas || [] : null; C.err = r.ok ? null : errTxt(r);
+  if (r.ok) C.dias = Number(r.d.cuenta_nueva_dias) || 7;
+  C.t = Date.now();
+  pintarCirculos(J);
+}
+async function cargarCirculo(J, id) {
+  const C = circEstado(J), k = String(Number(id));
+  const F = C.fichas[k] = C.fichas[k] || { k: null, err: null, marcados: new Set(), bajar: true, dinero: false, plan: null, ver: false };
+  if (F.cargando) return;
+  F.cargando = true;
+  const r = await api(gRuta(J, 'circulo/' + Number(id)));
+  F.cargando = false;
+  if (S.jc !== J) return;
+  F.k = r.ok ? r.d : null;
+  F.err = r.ok ? null : r.status === 404 ? 'No existe ese círculo (o ya se disolvió).' : errTxt(r);
+  F.t = Date.now();
+  if (F.k) {                                                 // (los marcados que ya no donaron nada, fuera)
+    const donaron = new Set([...F.k.miembros, ...F.k.exmiembros].filter(m => m.donado > 0).map(m => Number(m.uid)));
+    F.marcados = new Set([...F.marcados].filter(u => donaron.has(u)));
+  }
+  pintarCirculos(J);
+}
+function edCirculos(J) { return `<div id="gCirc" role="tabpanel" aria-labelledby="jcTab-circulos">${cuerpoCirculos(J)}</div>`; }
+function pintarCirculos(J, foco) {
+  const c = $('#gCirc'); if (!c || J.tab !== 'circulos') return;
+  const y = window.scrollY;
+  c.innerHTML = cuerpoCirculos(J);
+  window.scrollTo(0, y);
+  if (foco) { const f = $(foco); if (f) f.focus(); }
+}
+const cuerpoCirculos = J => (J.sel ? fichaCirculo(J) : listaCirculos(J));
+const esqueleto = txt => `<div class="caja g-cargando"><span class="esq" style="height:90px"></span><span class="esq" style="height:280px"></span><span class="tenue">${txt}</span></div>`;
+
+/* ── la LISTA ─────────────────────────────────────────────────────────────────────────────────── */
+function listaCirculos(J) {
+  const C = circEstado(J);
+  const chip = (acc, k, v, t, n) => `<button type="button" class="chipb" data-accion="${acc}" data-k="${k}" aria-pressed="${v === k}">${t}${n != null ? ` <b>${miles(n)}</b>` : ''}</button>`;
+  const todas = C.filas || [];
+  const cuenta = f => todas.filter(k => circFiltra(k, f)).length;
+  const barra = `<div class="g-circ-barra">
+      <label class="campo g-circ-q">${ic('search', 's14')}<span class="sr">Buscar círculo</span><input id="gCircQ" maxlength="30" autocomplete="off" placeholder="Nombre, líder o número" value="${esc(C.q)}"></label>
+      <button type="button" class="btn chico" data-accion="g-circ-buscar">Buscar</button>
+      ${C.q ? `<button type="button" class="btn chico fantasma" data-accion="g-circ-limpiar">${ic('x', 's14')}Todos</button>` : ''}
+      <span class="g-circ-sep" aria-hidden="true"></span>
+      <div class="chips" role="group" aria-label="Orden">${chip('g-circ-orden', 'exp', C.orden, 'Más EXP')}${chip('g-circ-orden', 'sospecha', C.orden, 'Más sospechosos')}</div>
+    </div>
+    <div class="chips g-circ-filtros" role="group" aria-label="Mostrar">${CIRC_FILTROS.map(([k, t]) => chip('g-circ-filtro', k, C.filtro, t, C.filas ? cuenta(k) : null)).join('')}</div>`;
+  const cab = `<div class="caja-cab"><h3 id="gCircT">${ic('circles', 's16')}Círculos</h3><span class="sub">¿la EXP de cada círculo cuadra con lo que donaron sus miembros?</span>
+      <div class="der"><button type="button" class="btn icono fantasma" data-accion="g-circ-recargar" aria-label="Actualizar" title="Actualizar">${ic('refresh', 's16')}</button></div></div>`;
+  if (!C.t) return `<section class="caja" aria-labelledby="gCircT">${cab}${barra}</section>${esqueleto('Leyendo los círculos…')}`;
+  if (!C.filas) return `<section class="caja" aria-labelledby="gCircT">${cab}${barra}${vacio('No se pudieron leer los círculos', C.err || 'Pruebe en un rato.')}</section>`;
+  const kpi = (icono, k, v, d, cls = '') => `<div class="kpi"><div class="k">${ic(icono, 's14')}${k}</div><div class="v ${cls}">${v}</div><div class="d">${d}</div></div>`;
+  const nN = cuenta('nuevas'), nS = cuenta('sin_explicar'), nA = cuenta('afuera');
+  const kpis = `<div class="kpis g-kpis">
+      ${kpi('circles', 'Círculos', miles(todas.length), C.q ? `con «${esc(C.q)}»` : todas.length >= 300 ? 'los 300 con más EXP' : 'todos')}
+      ${kpi('user', 'Con cuentas nuevas', miles(nN), `miembros con la cuenta de menos de ${C.dias} días`, nN ? 'g-oro' : '')}
+      ${kpi('alert', 'EXP sin explicar', miles(nS), 'tienen más EXP que la que explica lo donado', nS ? 'g-rojo' : '')}
+      ${kpi('logout', 'Donado por ex-miembros', miles(nA), 'donaron y después se fueron')}</div>`;
+  let filas = todas.filter(k => circFiltra(k, C.filtro));
+  if (C.orden === 'sospecha') filas = [...filas].sort((a, b) => sospecha(b) - sospecha(a) || b.exp - a.exp);
+  const fila = k => {
+    const s = sospecha(k);
+    const senas = [k.nuevos ? `<span class="chip oro">${ic('user', 's14')}${plural(k.nuevos, 'cuenta nueva', 'cuentas nuevas')}</span>` : '',
+      k.exp_sin_explicar > 0 ? `<span class="chip rojo" title="EXP que no sale de las donaciones">${ic('alert', 's14')}${compacto(k.exp_sin_explicar)} sin explicar</span>` : '',
+      k.donado_ex > 0 ? `<span class="chip" title="Rcoin donado por jugadores que ya no están en el círculo">${ic('logout', 's14')}${compacto(k.donado_ex)} de afuera</span>` : '',
+      k.logo_bloqueado ? `<span class="chip" title="El líder no puede subir imagen">${ic('lock', 's14')}imagen bloqueada</span>` : ''].filter(Boolean).join('');
+    return `<tr class="click${s >= 6 ? ' marca-raro' : ''}" tabindex="0" role="link" data-ir="${urlCirc(J, k.id)}" aria-label="Abrir el círculo ${esc(k.nombre)}">
+      <td><div class="g-circ-nom">${ava(k.nombre, 'cuad')}<div><b>${esc(k.nombre)}</b><small class="tenue">#${Number(k.id)}${k.lider ? ` · líder ${esc(k.lider)}` : ''}</small></div></div></td>
+      <td class="der num">${Number(k.nivel)}</td>
+      <td class="der num">${miles(k.exp)}</td>
+      <td class="der num">${miles(k.miembros)}</td>
+      <td class="der num">${miles(k.donado)}</td>
+      <td><div class="g-circ-senas">${senas || '<span class="muy-tenue">—</span>'}</div></td></tr>`;
+  };
+  const tabla = filas.length ? `<div class="g-tabla-caja"><table class="t compacta g-circ-tabla"><thead><tr><th>Círculo</th><th class="der">Nivel</th><th class="der">EXP</th><th class="der">Miembros</th><th class="der">Donado (Rcoin)</th><th>Señales</th></tr></thead>
+      <tbody>${filas.map(fila).join('')}</tbody></table></div>`
+    : vacio(C.q ? `Ningún círculo con «${esc(C.q)}»` : 'Ningún círculo con ese filtro', C.filtro ? 'Bien: no hay nada de eso ahora.' : 'Pruebe con otro nombre o con el número.');
+  return `<section class="caja" aria-labelledby="gCircT">${cab}${barra}</section>${kpis}
+    <section class="caja" aria-label="La lista de círculos"><div class="caja-cuerpo">${tabla}
+      <p class="tenue g-nota">${ic('info', 's14')}<span>«Sin explicar» = la EXP que tiene el círculo y que no sale de lo que donaron (lo esperable es 0). Toque un círculo para ver quién donó cuánto.</span></p></div></section>`;
+}
+
+/* ── la FICHA de un círculo ───────────────────────────────────────────────────────────────────── */
+function fichaCirculo(J) {
+  const C = circEstado(J), F = C.fichas[String(J.sel)];
+  const volver = `<a class="volver g-circ-volver" href="${urlCirc(J)}">${ic('left', 's14')}Todos los círculos</a>`;
+  if (!F || (!F.k && !F.err)) return volver + esqueleto('Leyendo el círculo…');
+  if (!F.k) return volver + `<section class="caja">${vacio('No se pudo abrir el círculo', esc(F.err))}</section>`;
+  const k = F.k, todos = [...k.miembros, ...k.exmiembros];
+  const nuevas = k.miembros.filter(m => m.nueva), nuevasDon = nuevas.filter(m => m.donado > 0);
+  const apNuevas = nuevasDon.reduce((s, m) => s + (Number(m.aporte_exp) || 0), 0);
+  const sinExp = Math.max(0, k.exp - k.exp_explicada);
+  const ip = k.miembros.filter(m => (m.comparte_ip || []).length).length;
+  /* el veredicto, en una frase: lo primero que se lee */
+  const motivos = [];
+  if (nuevasDon.length) motivos.push(`<b>${plural(nuevasDon.length, 'cuenta nueva donó', 'cuentas nuevas donaron')}</b> ${miles(nuevasDon.reduce((s, m) => s + m.donado, 0))} Rcoin: hasta el <b>${pctDe(apNuevas, k.exp)} %</b> de la EXP del círculo.`);
+  if (sinExp > 0) motivos.push(`Tiene <b>${miles(sinExp)} de EXP sin explicar</b>: más de lo que explican sus donaciones.`);
+  if (k.nivel_por_exp < k.nivel) motivos.push(`Está en <b>nivel ${k.nivel}</b>, pero con su EXP le alcanzaría sólo para el ${k.nivel_por_exp}.`);
+  if (ip) motivos.push(`<b>${plural(ip, 'miembro comparte', 'miembros comparten')} IP</b> con otro del mismo círculo.`);
+  const veredicto = motivos.length
+    ? `<div class="conclusion ${nuevasDon.length || sinExp > 0 ? 'raro' : 'mirar'}" role="status">${ic('alert', 's20')}<div><b>Hay algo para mirar.</b>${motivos.map(m => `<small>${m}</small>`).join('')}</div></div>`
+    : `<div class="conclusion ok" role="status">${ic('check', 's20')}<div><b>Nada raro.</b><small>La EXP cuadra con lo donado y ninguna cuenta nueva donó.</small></div></div>`;
+  const i = k.imagen;
+  const logo = i ? `<button type="button" class="g-circ-logo${F.ver ? '' : ' borrosa'}" data-accion="g-circ-ver" title="${F.ver ? 'Toque para volver a taparla' : 'Está borrosa por si es ofensiva: toque para verla'}" aria-pressed="${F.ver}">
+        <img src="api/gestion/${encodeURIComponent(J.jid)}/${J.env}/circulo/${Number(k.id)}/logo?v=${Number(i.version)}" alt="La imagen del círculo"><span class="g-circ-ojo">${ic(F.ver ? 'eyeoff' : 'eye', 's16')}</span></button>`
+    : `<span class="g-circ-logo vacia">${ava(k.nombre, 'g cuad')}</span>`;
+  const lider = k.lider_uid ? `<a href="${urlPj(J, k.lider_uid)}">${esc(k.lider || '#' + k.lider_uid)}</a>` : '—';
+  const hero = `<section class="caja g-circ-hero">${logo}<div class="g-circ-tit">
+      <h2>${esc(k.nombre)}</h2>
+      <p class="tenue">#${Number(k.id)} · puesto <b>${miles(k.puesto)}º</b> del ranking · líder ${lider} · creado ${fechaTxt(k.creado)}</p>
+      ${k.aviso ? `<p class="g-circ-aviso">«${esc(k.aviso)}»</p>` : ''}</div>
+      <div class="der"><button type="button" class="btn icono fantasma" data-accion="g-circ-recargar" aria-label="Actualizar" title="Actualizar">${ic('refresh', 's16')}</button></div></section>`;
+  const kpi = (icono, t, v, d, cls = '') => `<div class="kpi"><div class="k">${ic(icono, 's14')}${t}</div><div class="v ${cls}">${v}</div><div class="d">${d}</div></div>`;
+  const barraExp = `<span class="g-circ-barrita" role="img" aria-label="${pctDe(k.exp, k.tope)} % del tope del nivel"><i style="width:${pctDe(k.exp, k.tope)}%"></i></span>`;
+  const kpis = `<div class="kpis g-kpis g-circ-kpis">
+      ${kpi('trophy', 'Nivel', Number(k.nivel), k.nivel_por_exp < k.nivel ? `<span class="baja">con su EXP: nivel ${k.nivel_por_exp}</span>` : 'cuadra con su EXP', k.nivel_por_exp < k.nivel ? 'g-rojo' : '')}
+      ${kpi('sparkle', 'EXP', miles(k.exp), `${barraExp}tope del nivel: ${miles(k.tope)}`)}
+      ${kpi('coins', 'Donado', `${miles(k.donado)}<small>Rcoin</small>`, sinExp > 0 ? `explica ${miles(k.exp_explicada)} · <span class="baja">${miles(sinExp)} sin explicar</span>` : `explica ${miles(k.exp_explicada)} de EXP`)}
+      ${kpi('users', 'Miembros', miles(k.miembros.length), nuevas.length ? `<span class="g-oro">${plural(nuevas.length, 'con cuenta nueva', 'con cuenta nueva')}</span> (menos de ${k.cuenta_nueva_dias} días)` : 'ninguna cuenta nueva')}
+      ${kpi('coins', 'Dinero de círculo', miles(k.dinero), 'para la tienda del círculo')}</div>`;
+  return `${volver}${hero}${veredicto}${kpis}${miembrosCirculo(J, F)}${quitarCirculo(J, F)}${imagenCirculo(J, F)}`;
+}
+function miembrosCirculo(J, F) {
+  const k = F.k, puede = puedeG(J, 'circulos');
+  const fila = (m, ex) => {
+    const ap = Number(m.aporte_exp) || 0, p = pctDe(ap, k.exp), marcado = F.marcados.has(Number(m.uid));
+    const quien = `<a href="${urlPj(J, m.uid)}">${esc(m.nick)}</a>`;
+    const senas = [m.conectado ? '<span class="chip verde">conectado</span>' : '', m.nueva ? `<span class="chip oro">${ic('user', 's14')}cuenta nueva</span>` : '',
+      ex ? '<span class="chip">ya no está</span>' : '',
+      (m.comparte_ip || []).length ? `<span class="chip rojo" title="Misma IP que: ${esc(m.comparte_ip.map(o => o.nick).join(', '))}">misma IP ×${m.comparte_ip.length}</span>` : ''].filter(Boolean).join('');
+    const chk = !puede ? '' : `<td class="g-circ-chk">${m.donado > 0 ? `<input type="checkbox" data-circ-uid="${Number(m.uid)}" ${marcado ? 'checked' : ''} aria-label="Marcar a ${esc(m.nick)}">` : ''}</td>`;
+    return `<tr class="${ex ? 'g-circ-ex' : ''}${marcado ? ' g-circ-marcado' : ''}">${chk}
+      <td><div class="g-circ-nom">${ava(m.nick)}<div><b>${quien}</b><small class="tenue">${ex ? 'donó y se fue' : `${esc(m.rango)} · nivel ${Number(m.nivel)}`}</small></div></div></td>
+      <td>${ex ? '<span class="muy-tenue">—</span>' : m.cuenta ? fechaEpoch(m.cuenta) : '—'}</td>
+      <td class="der num"><b>${miles(m.donado)}</b></td>
+      <td class="der num">${miles(ap)}</td>
+      <td><div class="g-circ-pct"><span class="g-circ-barrita"><i style="width:${p}%"></i></span><span class="num">${k.exp ? p + ' %' : '—'}</span></div></td>
+      <td class="tenue">${m.ultima_donacion ? fechaTxt(m.ultima_donacion) : '—'}</td>
+      <td><div class="g-circ-senas">${senas}</div></td></tr>`;
+  };
+  const nDon = k.miembros.filter(m => m.nueva && m.donado > 0).length;
+  const herr = puede ? `<div class="der">
+      <button type="button" class="btn chico" data-accion="g-circ-marcar-nuevas" ${nDon ? '' : 'disabled title="Ninguna cuenta nueva donó"'}>${ic('user', 's14')}Marcar las cuentas nuevas</button>
+      ${F.marcados.size ? `<button type="button" class="btn chico fantasma" data-accion="g-circ-desmarcar">Desmarcar</button>` : ''}</div>` : '';
+  return `<section class="caja" aria-labelledby="gCircM"><div class="caja-cab"><h3 id="gCircM">${ic('users', 's16')}Quién donó cuánto</h3><span class="sub">ordenados por lo donado${k.exmiembros.length ? ` · ${plural(k.exmiembros.length, 'ex-miembro', 'ex-miembros')} al final` : ''}</span>${herr}</div>
+    <div class="g-tabla-caja g-circ-tabla-caja"><table class="t compacta g-circ-miembros"><thead><tr>${puede ? '<th class="g-circ-chk"><span class="sr">Marcar</span></th>' : ''}<th>Jugador</th><th>Cuenta creada</th><th class="der">Donó (Rcoin)</th><th class="der">EXP que aportó</th><th>De la EXP del círculo</th><th>Última donación</th><th>Señales</th></tr></thead>
+      <tbody>${k.miembros.map(m => fila(m, false)).join('')}${k.exmiembros.map(m => fila(m, true)).join('')}</tbody></table></div></section>`;
+}
+/* la caja de QUITAR: lo marcado, las opciones, el cálculo (simulado) y recién ahí «Aplicar» */
+function quitarCirculo(J, F) {
+  if (!puedeG(J, 'circulos')) return `<section class="caja g-circ-quitar"><div class="caja-cab"><h3>${ic('lock', 's16')}Quitarle al círculo la EXP de unos jugadores</h3><span class="sub">${ASIG_TIP}</span></div></section>`;
+  const k = F.k, todos = [...k.miembros, ...k.exmiembros];
+  const marc = todos.filter(m => F.marcados.has(Number(m.uid)));
+  const rc = marc.reduce((s, m) => s + m.donado, 0), ap = marc.reduce((s, m) => s + (Number(m.aporte_exp) || 0), 0);
+  const p = F.plan;
+  const cambio = (t, a, b) => `<div class="g-circ-cambio"><span>${t}</span><b class="num">${miles(a)}</b>${a === b ? '<span class="tenue">sin cambio</span>' : `${ic('right', 's14')}<b class="num g-rojo">${miles(b)}</b>`}</div>`;
+  const plan = !p ? '' : `<div class="g-circ-plan" role="status">
+      <p>Se le quitan <b>${miles(p.exp_quitada)} de EXP</b> por lo que donaron ${p.nicks.map(n => `<b>${esc(n)}</b>`).join(', ')} (${miles(p.rcoin_donado)} Rcoin).</p>
+      <div class="g-circ-cambios">${cambio('EXP', p.antes.exp, p.despues.exp)}${cambio('Nivel', p.antes.nivel, p.despues.nivel)}${cambio('Dinero de círculo', p.antes.dinero, p.despues.dinero)}</div>
+      <div class="accs"><button type="button" class="btn peligro lleno" data-accion="g-circ-aplicar">${ic('check', 's14')}Aplicar</button><button type="button" class="btn fantasma" data-accion="g-circ-plan-x">Cancelar</button></div></div>`;
+  return `<section class="caja g-circ-quitar" aria-labelledby="gCircQ2"><div class="caja-cab"><h3 id="gCircQ2">${ic('gavel', 's16')}Quitarle al círculo la EXP de los marcados</h3><span class="sub">primero se calcula, después se aplica</span></div>
+    <div class="caja-cuerpo">
+      <p class="g-circ-sel">${marc.length ? `<b>${plural(marc.length, 'jugador marcado', 'jugadores marcados')}</b> · donaron ${miles(rc)} Rcoin (hasta ${miles(ap)} de EXP)` : '<span class="tenue">Marque en la lista de arriba a los que donaron con trampa.</span>'}</p>
+      <div class="g-circ-opc">
+        <label class="radio${F.bajar ? ' on' : ''}"><input type="checkbox" data-circ-opc="bajar" ${F.bajar ? 'checked' : ''}><span><b>Bajar el nivel</b><span>si la EXP que queda ya no alcanza para el que tiene</span></span></label>
+        <label class="radio${F.dinero ? ' on' : ''}"><input type="checkbox" data-circ-opc="dinero" ${F.dinero ? 'checked' : ''}><span><b>Quitar también el dinero de círculo</b><span>el que dieron esas donaciones</span></span></label>
+        <label class="campo g-circ-exp"><span class="tenue">EXP a mano</span><input id="gCircExp" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="la que aportaron" value="${esc(F.expMano || '')}"></label>
+      </div>
+      ${plan || `<div class="accs"><button type="button" class="btn prim" data-accion="g-circ-calcular" ${marc.length ? '' : 'disabled'}>${ic('target', 's14')}Calcular</button></div>`}
+      <p class="tenue g-nota">${ic('info', 's14')}<span>A lo donado de esos jugadores se lo pone en 0 y ⛔ <b>no se les devuelve el Rcoin</b> (es justamente la trampa). Sin número a mano se quita lo MENOR entre lo que donaron (pasado a EXP) y su parte de la EXP del círculo: al llegar al tope del nivel las donaciones dejan de sumar, y restar todo lo donado se llevaría también la EXP de los demás. Queda en la auditoría del juego y del Coordinador.</span></p>
+    </div></section>`;
+}
+function imagenCirculo(J, F) {
+  const k = F.k, i = k.imagen, b = k.imagen_bloqueada, puede = puedeG(J, 'circulo/imagen');
+  const estado = i ? `La subió <a href="${urlPj(J, i.subido_por)}">${esc(i.nick || '#' + i.subido_por)}</a> el ${fechaTxt(i.fecha)} · ${miles(Math.max(1, Math.round(i.bytes / 1024)))} KB.`
+    : 'El líder no subió ninguna imagen: en el juego se ve la de siempre.';
+  const candado = b ? `<div class="conclusion mirar">${ic('lock', 's20')}<div><b>Subida bloqueada</b><small>por ${esc(b.por)} el ${fechaTxt(b.fecha)}${b.motivo ? ` · «${esc(b.motivo)}»` : ''}: el líder no puede subir otra.</small></div></div>` : '';
+  const acciones = !puede ? `<p class="tenue g-nota">${ic('lock', 's14')} Quitar o bloquear la imagen: lo asigna un ADMIN.</p>`
+    : `<div class="g-circ-img-acc">
+        <label class="campo g-circ-mot"><span class="sr">Motivo</span><input id="gCircMot" maxlength="200" autocomplete="off" placeholder="Motivo (queda en la auditoría)"></label>
+        ${i ? `<label class="radio on g-circ-bloq"><input type="checkbox" id="gCircBloq" ${b ? 'checked disabled' : 'checked'}><span><b>Y no dejarle subir otra</b><span>sin esto la vuelve a subir en un minuto</span></span></label>` : ''}
+        <div class="accs">${i ? `<button type="button" class="btn peligro" data-accion="g-circ-img" data-k="quitar">${ic('x', 's14')}Quitar la imagen</button>` : ''}
+          ${!i && !b ? `<button type="button" class="btn" data-accion="g-circ-img" data-k="bloquear">${ic('lock', 's14')}Bloquear la subida</button>` : ''}
+          ${b ? `<button type="button" class="btn fantasma" data-accion="g-circ-img" data-k="desbloquear">${ic('check', 's14')}Volver a dejarle subir</button>` : ''}</div></div>`;
+  return `<section class="caja" aria-labelledby="gCircI"><div class="caja-cab"><h3 id="gCircI">${ic('eye', 's16')}La imagen del círculo</h3><span class="sub">por si suben algo ofensivo</span></div>
+    <div class="caja-cuerpo g-circ-img"><p>${estado}</p>${candado}${acciones}</div></section>`;
+}
+
+/* ── las acciones ─────────────────────────────────────────────────────────────────────────────── */
+function fichaCircActual(J) { const C = circEstado(J); return J.sel ? C.fichas[String(J.sel)] : null; }
+function pedidoQuitar(F, simular) {
+  const v = String((($('#gCircExp') || {}).value) || F.expMano || '').replace(/\D/g, '');
+  F.expMano = v;
+  return { uids: [...F.marcados], simular, bajar_nivel: F.bajar, quitar_dinero: F.dinero, exp: v === '' ? null : Number(v) };
+}
+async function calcularQuitar(J) {
+  const F = fichaCircActual(J); if (!F || !F.k || !F.marcados.size) return;
+  const p = pedidoQuitar(F, true);
+  const r = await gPost(J, `circulo/${Number(F.k.id)}/quitar_aporte`, p);
+  if (!r.ok) { toast({ t: 'No se pudo calcular', sub: errTxt(r), tipo: 'error' }); return; }
+  F.plan = Object.assign({}, r.d, { pedido: p });
+  pintarCirculos(J, '[data-accion="g-circ-aplicar"]');
+}
+function aplicarQuitar(J) {
+  const F = fichaCircActual(J); if (!F || !F.plan) return;
+  const p = F.plan, nombre = F.k.nombre, id = Number(F.k.id);
+  confirmar({ titulo: `¿Quitarle ${miles(p.exp_quitada)} de EXP a «${esc(nombre)}»?`, icono: 'gavel', ok: 'Quitar la EXP',
+    txt: `Queda en ${miles(p.despues.exp)} de EXP, nivel ${p.despues.nivel}. Lo donado por ${p.nicks.map(esc).join(', ')} queda en 0 y no se les devuelve el Rcoin. No se deshace solo: queda en la auditoría.`,
+    alAceptar: async () => {
+      const r = await gPost(J, `circulo/${id}/quitar_aporte`, Object.assign({}, p.pedido, { simular: false }));
+      if (!r.ok) { toast({ t: 'No se pudo', sub: errTxt(r), tipo: 'error' }); return; }
+      toast({ t: `Listo: EXP ${miles(r.d.antes.exp)} → ${miles(r.d.despues.exp)}`, sub: `nivel ${r.d.antes.nivel} → ${r.d.despues.nivel} · quedó en la auditoría` });
+      F.plan = null; F.marcados = new Set(); F.expMano = '';
+      const C = circEstado(J); C.t = 0; C.filas = null;          // (la lista también cambió)
+      cargarCirculo(J, id);
+    } });
+}
+function imagenAccion(J, que) {
+  const F = fichaCircActual(J); if (!F || !F.k || !puedeG(J, 'circulo/imagen')) return;
+  const motivo = String((($('#gCircMot') || {}).value) || '').trim().slice(0, 200);
+  const bq = $('#gCircBloq');
+  const cuerpo = que === 'quitar' ? { quitar: true, bloquear: bq && !bq.disabled ? bq.checked : null, motivo } : { bloquear: que === 'bloquear', motivo };
+  const nombre = esc(F.k.nombre);
+  const [titulo, txt, ok] = que === 'quitar' ? [`¿Quitar la imagen de «${nombre}»?`, `Se borra (no se guarda).${cuerpo.bloquear ? ' Y el líder no va a poder subir otra hasta que alguien lo desbloquee.' : ''}`, 'Quitar la imagen']
+    : que === 'bloquear' ? [`¿Bloquearle la subida de imagen a «${nombre}»?`, 'El líder no va a poder subir una imagen hasta que alguien lo desbloquee.', 'Bloquear']
+    : [`¿Volver a dejar que «${nombre}» suba una imagen?`, 'El líder va a poder subir otra.', 'Dejarle subir'];
+  confirmar({ titulo, txt, ok, icono: que === 'desbloquear' ? 'check' : 'lock', peligro: que !== 'desbloquear',
+    alAceptar: async () => {
+      const r = await gPost(J, `circulo/${Number(F.k.id)}/imagen`, cuerpo);
+      if (!r.ok) { toast({ t: 'No se pudo', sub: errTxt(r), tipo: 'error' }); return; }
+      toast({ t: que === 'quitar' ? 'Imagen quitada' : que === 'bloquear' ? 'Subida bloqueada' : 'Ya puede subir otra', sub: 'Quedó en la auditoría.' });
+      F.ver = false; cargarCirculo(J, F.k.id);
+    } });
+}
+function accionCirc(J, a) {
+  const C = circEstado(J), F = fichaCircActual(J);
+  switch (a.dataset.accion) {
+    case 'g-circ-recargar': if (J.sel) cargarCirculo(J, J.sel); else { C.t = 0; pintarCirculos(J); cargarCirculos(J); } break;
+    case 'g-circ-buscar': { const i = $('#gCircQ'); C.q = i ? i.value.trim().slice(0, 30) : ''; C.t = 0; pintarCirculos(J); cargarCirculos(J); break; }
+    case 'g-circ-limpiar': C.q = ''; C.t = 0; pintarCirculos(J); cargarCirculos(J); break;
+    case 'g-circ-orden': C.orden = a.dataset.k; pintarCirculos(J); break;
+    case 'g-circ-filtro': C.filtro = a.dataset.k; pintarCirculos(J); break;
+    case 'g-circ-ver': if (F) { F.ver = !F.ver; pintarCirculos(J, '[data-accion="g-circ-ver"]'); } break;
+    case 'g-circ-marcar-nuevas': if (F && F.k) { F.marcados = new Set(F.k.miembros.filter(m => m.nueva && m.donado > 0).map(m => Number(m.uid))); F.plan = null; pintarCirculos(J); } break;
+    case 'g-circ-desmarcar': if (F) { F.marcados = new Set(); F.plan = null; pintarCirculos(J); } break;
+    case 'g-circ-calcular': calcularQuitar(J); break;
+    case 'g-circ-plan-x': if (F) { F.plan = null; pintarCirculos(J, '[data-accion="g-circ-calcular"]'); } break;
+    case 'g-circ-aplicar': aplicarQuitar(J); break;
+    case 'g-circ-img': imagenAccion(J, a.dataset.k); break;
+    default: return false;
+  }
+  return true;
+}
+/* marcar / opciones: cualquier cambio invalida el cálculo (lo que se aplica es SIEMPRE lo que se calculó) */
+document.addEventListener('change', e => {
+  const J = S.jc, t = e.target; if (!J || !J.g || J.tab !== 'circulos' || !t.dataset) return;
+  const F = fichaCircActual(J); if (!F) return;
+  if (t.dataset.circUid) { const u = Number(t.dataset.circUid); if (t.checked) F.marcados.add(u); else F.marcados.delete(u); }
+  else if (t.dataset.circOpc) { F[t.dataset.circOpc] = t.checked; }
+  else return;
+  F.plan = null;
+  pintarCirculos(J, t.dataset.circUid ? `[data-circ-uid="${t.dataset.circUid}"]` : `[data-circ-opc="${t.dataset.circOpc}"]`);
+});
+document.addEventListener('input', e => { if (e.target.id === 'gCircExp') { const F = S.jc && S.jc.g && fichaCircActual(S.jc); if (F) { F.expMano = e.target.value.replace(/\D/g, ''); if (F.plan) { F.plan = null; pintarCirculos(S.jc, '#gCircExp'); } } } });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'gCircQ') { e.preventDefault(); const b = $('[data-accion="g-circ-buscar"]'); if (b) b.click(); } });
+
 /* ══════════════ el TABLERO ══════════════ */
 let tabReloj = null;
 async function cargarTablero(J, auto) {
@@ -3540,7 +3834,7 @@ function statsHtml(f) {
     <div><span>${ic('coins', 's14')}Monedas gorila</span><b>${miles(f.monedas_gorila)}</b><small>del cooperativo</small></div>
     <div><span>${ic('trophy', 's14')}Carreras</span><b>${tot ? miles(tot) : '—'}</b><small>${tot ? `gana ${de10} de cada 10` : 'sin récord'}</small></div>
     <div><span>${ic('box', 's14')}Inventario</span><b>${(f.inventario || []).length}</b><small>${(f.inventario || []).filter(x => x.puesto).length} puestos</small></div>
-    <div><span>${ic('circles', 's14')}Círculo</span><b class="g-txt">${f.circulo ? esc(f.circulo.nombre) : '—'}</b><small>${f.circulo ? (f.circulo.lider ? 'es el líder' : 'miembro') : 'no está en uno'}</small></div>
+    <div><span>${ic('circles', 's14')}Círculo</span><b class="g-txt">${f.circulo ? (tieneCirc(S.jc) && f.circulo.id != null ? `<a href="${urlCirc(S.jc, f.circulo.id)}">${esc(f.circulo.nombre)}</a>` : esc(f.circulo.nombre)) : '—'}</b><small>${f.circulo ? (f.circulo.lider ? 'es el líder' : 'miembro') : 'no está en uno'}</small></div>
   </div>`;
 }
 function herramientasHtml(J, f) {
@@ -4131,6 +4425,7 @@ function repintarFicha(J, foco) {
 function accionG(a) {
   const J = S.jc; if (!J || !J.g) return;
   const k = a.dataset.accion;
+  if (k.startsWith('g-circ-') && accionCirc(J, a)) return;      // ★ 11-dic: los círculos
   switch (k) {
     case 'g-recargar': cargarTablero(J); break;
     case 'g-seg-recargar': cargarSeguridad(J); break;                                            // ★ 26-nov: seguridad
@@ -4956,8 +5251,8 @@ function go(h, reemplazar, forzar) {
   if (!forzar && hayCambios() && !mismaPagina(h)) { pedirSalir(() => go(h, reemplazar, true)); return; }
   if (!forzar && mismaPagina(h)) {                        // ★ la misma página: cambiar de parte sin perder el borrador
     if (S.jc) {
-      const [t, u] = h.split('/').slice(4), sel = t === 'personas' && selOk(S.jc, u) ? u : null;
-      if (tabsJc(S.jc).includes(t) && (t !== S.jc.tab || (t === 'personas' && sel !== S.jc.sel))) {
+      const [t, u] = h.split('/').slice(4), sel = (t === 'personas' && selOk(S.jc, u)) || (t === 'circulos' && /^\d{1,12}$/.test(String(u || ''))) ? u : null;
+      if (tabsJc(S.jc).includes(t) && (t !== S.jc.tab || ((t === 'personas' || t === 'circulos') && sel !== S.jc.sel))) {
         try { if (!reemplazar && location.hash !== h) history.pushState(null, '', h); } catch (err) { /* nada */ }
         S.ruta = h; S.jc.tab = t; S.jc.sel = sel; cerrarCapa(); pintarJ(); window.scrollTo(0, 0);
       }
@@ -5052,7 +5347,7 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { if (pop) { const an = pop._ancla; cerrarPop(); if (an) an.focus(); } else if (capas.innerHTML) cerrarCapa(); return; }
-  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('li[role="link"], tr[data-accion]')) { e.preventDefault(); e.target.click(); return; }
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('li[role="link"], tr[data-accion], tr[data-ir]')) { e.preventDefault(); e.target.click(); return; }
   if (e.key === 'Enter' && e.target.id === 'mdExtra') { const b = $('#mdOk'); if (b) b.click(); return; }
   if (e.key === 'Enter' && e.target.id === 'jcBusq') { e.preventDefault(); const b = $('#jcBusRes button'); if (b) b.click(); return; }
   if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && e.target.matches('[role="tab"][data-accion="jc-tab"], [role="tab"][data-accion="nov-juego"]')) {

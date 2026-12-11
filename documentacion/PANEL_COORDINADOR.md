@@ -249,6 +249,15 @@ juego. En el repo sólo van el logo de Eñeños Team y las fuentes (OFL / Apache
 - **Contenido** ✅ 20-nov en local (rama `fase-b`): en la página de cada juego (`#/j/<juego>/<live|test>/<parte>`)
   asistencia, ruleta, avisos del lobby (la tira) y la fecha del lanzamiento, cada uno con su vista previa y «Publicar»;
   y la pastilla **Novedades** (`#/novedades`). Faltan: cupones y avisos a todos.
+- **Círculos (R2Beat 2013)** ✅ 11-dic (pestaña «Círculos» de la gestión, `#/j/r2beat2013/<live|test>/circulos[/<id>]`):
+  lo que tenía el panel viejo para cazar la trampa de **crear cuentas nuevas y donarle al propio círculo**. La lista
+  marca los círculos con cuentas nuevas, con EXP que no explican las donaciones y con donado por ex-miembros (filtros
+  y orden «más sospechosos»). La ficha dice el veredicto en una frase y muestra quién donó cuánto (cuenta nueva,
+  misma IP —sólo ADMIN de `R2_VEN_IPS`—, % de la EXP). **Quitar la EXP** de los marcados siempre CALCULA primero
+  (`simular`) y aplica exactamente eso; lo donado queda en 0 y no se devuelve el Rcoin. **La imagen** se ve borrosa
+  hasta tocarla y se puede quitar / bloquear. Mirar es de base; «Círculos: quitar la EXP…» y «…la imagen…» se asignan
+  por moderador. La imagen la trae el Coordinador de la API pública del juego (`gestion.logo_circulo`), porque la
+  página sólo carga imágenes propias. Pruebas: `probar_gestion.py` §10.
 - **Fase D — la red entera**: suspender / reactivar una cuenta en toda la red desde el panel (hoy por consola), la
   auditoría completa con filtros, el botón «Generar backup» (sólo admin, ítem 3 de PENDIENTES), «Conectar un juego»,
   la paleta Ctrl+K y las notificaciones.

@@ -46,6 +46,7 @@ LAS RUTAS (en el portero, con o sin `/cuentas`; Caddy del dominio del panel les 
     POST /coordinador/api/contenido/previa {juego, entorno, clave, valor, mes?}   validar sin guardar
     POST /coordinador/api/novedades {noticias, base}   el moderador sólo toca las de sus juegos (ver contenido.py)
     GET  /coordinador/api/gestion/<juego>/<live|test>/<ruta del panel del juego>?…   ★ 20-nov fase C (gestion.py)
+    GET  /coordinador/api/gestion/<juego>/<live|test>/circulo/<id>/logo   ★ 11-dic la imagen de un círculo (R2Beat)
     GET  /coordinador/api/gestion/mios?juego=          lo que ESTA cuenta puede en ese juego (acciones y cupos)
     GET  /coordinador/api/gestion/permisos             (ADMIN) los permisos y cupos de cada moderador por juego
     POST /coordinador/api/gestion {juego, entorno, ruta, cuerpo}   una acción (lista cerrada; cupos del moderador)
@@ -1027,6 +1028,9 @@ def atender(P, H, metodo, p, d):
                                        tipo=GE.tipo_de(_yo(), P, jid)))
         if api == ["torneos"]:                                       # ★ 20-nov (torneos.py)
             return H._mandar(*TO.leer(_yo(), P, viewer, q.get("juego"), q.get("entorno") or "live"))
+        if len(api) == 6 and api[0] == "gestion" and api[3] == "circulo" and api[5] == "logo":   # ★ 11-dic
+            cod, datos, tipo = GE.logo_circulo(_yo(), P, viewer, api[1], api[2], api[4])
+            return H._mandar(cod, datos, cache="private, max-age=300", tipo=tipo, extra=_SEGURIDAD)
         if len(api) >= 4 and api[0] == "gestion":
             return H._mandar(*GE.pedir(_yo(), P, viewer, api[1], api[2], "GET", "/".join(api[3:]), query=q))
         return H._mandar(404, {"error": "no existe"})
