@@ -176,6 +176,10 @@ JUEGOS_DUENA = {
     "gunbound-prueba": {"nombre": "GunBound (servidor de prueba)", "abierto": True},
     # ★ 18-nov: Eñeñosbit 2027 (el R2Beat moderno), ALPHA. Cerrado hasta su fecha (lanzamientos.py), salvo aprobados
     "r2beat-moderno": {"nombre": "Eñeñosbit 2027", "abierto": True},
+    # ★ 11-dic: Love Ritmo (repo r2beatlatino/LoveRitmo), prod y su server de PRUEBA con pase propio, como GunBound.
+    #   El pase se canjea en POST /loveritmo[-prueba]/canje por un ticket atado a la IP.
+    "loveritmo": {"nombre": "Love Ritmo", "abierto": True},
+    "loveritmo-prueba": {"nombre": "Love Ritmo (servidor de prueba)", "abierto": True},
     "parches": {"nombre": "Servidor de parches", "abierto": True},
     "web": {"nombre": "Web", "abierto": True},
 }

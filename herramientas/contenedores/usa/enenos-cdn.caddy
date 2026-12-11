@@ -21,6 +21,11 @@ cdn.xn--eeos-gqab.link {
 			root * /opt/enenos/gunbound_web/cliente
 			file_server
 		}
+		# ★ 11-dic los archivos del cliente de Love Ritmo (cada versión en su carpeta, como GunBound)
+		handle_path /loveritmo/* {
+			root * /opt/enenos/loveritmo_web/cliente
+			file_server
+		}
 		respond 404
 	}
 }
