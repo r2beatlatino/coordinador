@@ -82,6 +82,24 @@
       }
     },
     {
+      "id": "loveritmo",
+      "nombre": "Love Ritmo",
+      "repo": "r2beatlatino/LoveRitmo",
+      "estado": "beta",
+      "pases": {
+        "live": "loveritmo",
+        "test": "loveritmo-prueba"
+      },
+      "nota": "El cliente 2013 de Softnyx con el server de Hysteria en Miami: loveritmo (login 16101, juego 16102) y su prueba loveritmo-prueba (17101, 17102). El pase se canjea en /loveritmo[-prueba]/canje por un ticket atado a la IP. El launcher (3.0.36) abre el exe ORIGINAL con los parches en memoria. Cerrado hasta su fecha (lanzamientos), salvo admins, moderadores y aprobados.",
+      "corto": "Love Ritmo",
+      "noticias": "love",
+      "panel": {
+        "color": "255,105,180",
+        "genero": "Ritmo · Baile",
+        "desc": "Baile al ritmo de la música."
+      }
+    },
+    {
       "id": "wolfteam",
       "nombre": "Wolf Team",
       "repo": "r2beatlatino/Wolf-Team",

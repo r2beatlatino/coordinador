@@ -59,7 +59,7 @@ with open(os.path.join(tmp, "arte", "fondo-gunbound.jpg"), "wb") as f:
 # los lanzamientos lejos en el futuro: la prueba no depende de la fecha de hoy
 with open(os.path.join(tmp, "config", "lanzamientos.json"), "w", encoding="utf-8") as f:
     json.dump({"eda": {"desde": "2099-01-01T19:00:00-05:00"}, "gunbound": {"desde": "2099-01-02T12:00:00-05:00"},
-               "r2beat-moderno": {"desde": "2099-01-03T19:00:00-05:00"}}, f)
+               "r2beat-moderno": {"desde": "2099-01-03T19:00:00-05:00"}, "loveritmo": {"desde": "2099-01-04T19:00:00-05:00"}}, f)
 os.environ.update({
     "R2_CUENTAS_DUENA": "1",
     "R2_CUENTAS_BASE": os.path.join(tmp, "cuentas.db"),
@@ -81,6 +81,9 @@ for k in ("R2_PANEL_SALUD", "R2_PRESENCIA", "R2_DISCORD_EVENTOS_WEBHOOK", "R2_JU
 from servidor import portero as P          # noqa: E402
 from servidor import vinculos as V         # noqa: E402
 from servidor import coordinador as CO     # noqa: E402
+from servidor import lanzamientos as LANZ   # noqa: E402
+# los esperados salen del catálogo de verdad (juegos.json) y de la tabla de lanzamientos, no de una lista a mano
+IDS_CATALOGO = [j["id"] for j in json.load(open(os.path.join(RAIZ, "juegos.json"), encoding="utf-8"))["juegos"]]
 
 QUIEN = {}                                   # código -> (id externo, nombre)
 V.identificar = lambda prov, codigo, verif: QUIEN[codigo]
@@ -246,8 +249,9 @@ try:
     ok(g.get(CO.COOKIE_FLUJO, ("x",))[0] == "", "la cookie del flujo se borra al canjear")
     S_JEFA = ses
     cod, d, _ = pedir("GET", "/coordinador/api/juegos", cookies=S_JEFA)
-    ok(cod == 200 and [j["id"] for j in d["juegos"]] == ["r2beat2013", "gunbound", "eda", "r2beat-moderno", "wolfteam"],
-       "con la cookie, la admin ve los 5 juegos del catálogo")
+    # (★ 11-dic: el esperado sale del CATÁLOGO, no de una lista escrita a mano: con Love Ritmo pasó a 6)
+    ok(cod == 200 and [j["id"] for j in d["juegos"]] == IDS_CATALOGO and len(IDS_CATALOGO) >= 6 and "loveritmo" in IDS_CATALOGO,
+       "con la cookie, la admin ve TODOS los juegos del catálogo (Love Ritmo incluido)")
     cod, d, _ = pedir("GET", "/coordinador/api/juegos")
     ok(cod == 401, f"⟲ sin cookie: 401 (dio {cod})")
     cod, d, _ = pedir("GET", "/coordinador/api/juegos", cookies={CO.COOKIE: "inventada"})
@@ -340,7 +344,7 @@ try:
     print("· el moderador del formato VIEJO (sin lista) sigue como antes")
     cod, d, S_VIEJO, g = entrar("c-viejo")
     cod, d, _ = pedir("GET", "/coordinador/api/juegos", cookies=S_VIEJO)
-    ok(cod == 200 and len(d["juegos"]) == 5, "ve todos los juegos")
+    ok(cod == 200 and len(d["juegos"]) == len(IDS_CATALOGO), "ve todos los juegos")
     cod, d, _ = pedir("POST", "/coordinador/api/accion", {"accion": "aprobar", "uid": J, "pase": "eda"}, S_VIEJO)
     ok(cod == 200, f"aprueba en EDA ({cod})")
     cod, d, _ = pedir("POST", "/coordinador/api/accion", {"accion": "banear", "uid": J, "pase": "gunbound"}, S_VIEJO)
@@ -350,8 +354,8 @@ try:
     cod, dm, _ = pedir("GET", f"/coordinador/api/persona/{J}", cookies=S_MOD)
     cod2, da, _ = pedir("GET", f"/coordinador/api/persona/{J}", cookies=S_JEFA)
     pm, pa = dm.get("persona", {}), da.get("persona", {})
-    ok([j["id"] for j in pm.get("juegos", [])] == ["gunbound"] and len(pa.get("juegos", [])) == 5,
-       "la moderadora ve sus permisos SÓLO en GunBound ⟲ la admin, en los 5")
+    ok([j["id"] for j in pm.get("juegos", [])] == ["gunbound"] and len(pa.get("juegos", [])) == len(IDS_CATALOGO),
+       "la moderadora ve sus permisos SÓLO en GunBound ⟲ la admin, en todos")
     gb = next(j for j in pm["juegos"] if j["id"] == "gunbound")
     ok({x["pase"] for x in gb["pases"]} == {"gunbound", "gunbound-prueba"} and all(x["baneada"] for x in gb["pases"]),
        "GunBound con sus dos servidores (PROD y TEST), los dos baneados")
@@ -406,7 +410,8 @@ try:
     cod, d, _ = pedir("GET", "/coordinador/api/lanzamientos", cookies=S_MOD)
     ok([l["clave"] for l in d["lanzamientos"]] == ["gunbound"], "lanzamientos: la moderadora ve SÓLO el de GunBound")
     cod, d, _ = pedir("GET", "/coordinador/api/lanzamientos", cookies=S_JEFA)
-    ok([l["clave"] for l in d["lanzamientos"]] == ["eda", "gunbound", "r2beat-moderno"], "⟲ la admin, los tres")
+    ok([l["clave"] for l in d["lanzamientos"]] == list(LANZ.LANZAMIENTOS) and "loveritmo" in LANZ.LANZAMIENTOS,
+       "⟲ la admin, todos los lanzamientos (Love Ritmo incluido)")
 
     print("· la auditoría")
     cod, d, _ = pedir("GET", "/coordinador/api/auditoria", cookies=S_MOD)
