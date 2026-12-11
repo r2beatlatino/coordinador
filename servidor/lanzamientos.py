@@ -37,6 +37,11 @@ LANZAMIENTOS = {
                  "pases": ["gunbound", "gunbound-prueba"]},
     "r2beat-moderno": {"nombre": "Eñeñosbit 2027", "etiqueta": "ALPHA", "desde": "2026-11-23T19:00:00-05:00",
                        "pases": ["r2beat-moderno"]},
+    # ★ 11-dic (Eñeños: «poder aceptar invitaciones y en cualquier momento abrirse desde el Coordinador a todos»): Love
+    #   Ritmo nace CERRADO con una fecha lejana, sin anunciar. Antes: admins, moderadores y aprobados. Se abre cambiando
+    #   la fecha en el Coordinador (Contenido → lanzamiento), sin otro launcher.
+    "loveritmo": {"nombre": "Love Ritmo", "etiqueta": "BETA", "desde": "2027-12-31T19:00:00-05:00",
+                  "pases": ["loveritmo", "loveritmo-prueba"]},
 }
 REPEDIR_SEG = 24 * 3600          # una rechazada se puede volver a pedir a las 24 h
 ESQUEMA = """
