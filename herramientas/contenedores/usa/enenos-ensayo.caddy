@@ -38,6 +38,31 @@ ensayo.xn--eeos-gqab.link, auth.xn--eeos-gqab.link {
 		rewrite * /prueba.jws
 		file_server
 	}
+	# ★ 11-dic el CANJE de Love Ritmo (pase → ticket atado a la IP real; Caddy manda X-Forwarded-For, el server le cree
+	#   sólo a la red de Docker): prod 127.0.0.1:16103, prueba 127.0.0.1:17103. Las listas van aparte (sin caché).
+	@loveritmo_canje path /loveritmo/canje /loveritmo/info /loveritmo/entrar
+	handle @loveritmo_canje {
+		reverse_proxy 127.0.0.1:16103
+	}
+	@loveritmo_prueba_canje path /loveritmo-prueba/canje /loveritmo-prueba/info /loveritmo-prueba/entrar
+	handle @loveritmo_prueba_canje {
+		reverse_proxy 127.0.0.1:17103
+	}
+	# ★ 11-dic la lista FIRMADA de Love Ritmo (loveritmo_lista.sh + loveritmo_firmar.py) y la del servidor de PRUEBA
+	handle /loveritmo-prueba/lista.jws {
+		header Cache-Control "no-store"
+		header Content-Type "application/jose"
+		root * /opt/enenos/loveritmo_web
+		rewrite * /prueba.jws
+		file_server
+	}
+	handle /loveritmo/lista.jws {
+		header Cache-Control "no-store"
+		header Content-Type "application/jose"
+		root * /opt/enenos/loveritmo_web
+		rewrite * /lista.jws
+		file_server
+	}
 	handle /r2beat-moderno/lista.jws {
 		header Cache-Control "no-store"
 		header Content-Type "application/jose"

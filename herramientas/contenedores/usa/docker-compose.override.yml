@@ -20,7 +20,7 @@ services:
       nofile: {soft: 65536, hard: 65536}
     environment:
       R2_PANEL_URL: "https://coordinador.xn--eeos-gqab.link"
-      R2_PANEL_SALUD: "gunbound=http://gunbound:8371/salud;gunbound-prueba=http://gunbound-prueba:9371/salud;r2beat-moderno=http://r2beat-moderno:28190/salud;r2beat-moderno-prueba=http://r2beat-moderno-prueba:28190/salud"
+      R2_PANEL_SALUD: "gunbound=http://gunbound:8371/salud;gunbound-prueba=http://gunbound-prueba:9371/salud;r2beat-moderno=http://r2beat-moderno:28190/salud;r2beat-moderno-prueba=http://r2beat-moderno-prueba:28190/salud;loveritmo=http://loveritmo:16103/salud;loveritmo-prueba=http://loveritmo-prueba:17103/salud"
       R2_PANEL_CONTENIDO: "r2beat2013=http://r2beat2013:48190/api/interno/contenido;r2beat2013-prueba=http://r2beat2013-prueba:48510/api/interno/contenido"
       R2_PANEL_GESTION: "r2beat2013=http://r2beat2013:48190/api/interno/panel;r2beat2013-prueba=http://r2beat2013-prueba:48510/api/interno/panel;gunbound=contrato1:http://gunbound:8371/interno/panel;gunbound-prueba=contrato1:http://gunbound-prueba:9371/interno/panel;eda=contrato1:http://eda:25911/interno/panel;eda-prueba=contrato1:http://172.17.0.1:35902/interno/panel"
       R2_PANEL_TORNEOS: "r2beat2013=http://r2beat2013:48190/api/interno/torneos"
@@ -68,8 +68,74 @@ services:
       - moderno_prueba_datos:/datos_cuentas
       - moderno_prueba_registros:/app/registros
 
+  # ★ 11-dic LOVE RITMO (prod): repo r2beatlatino/LoveRitmo, se actualiza solo (actualizar_loveritmo.sh prod:
+  #   main → LOVERITMO_IMAGEN). Login 16101 y juego 16102 abiertos (⚠ Docker se salta el ufw:
+  #   publicar = abrir); el canje 16103 SÓLO en 127.0.0.1 (Caddy: /loveritmo/canje). Tablas del cliente montadas :ro.
+  loveritmo:
+    image: ${LOVERITMO_IMAGEN:-loveritmo:sin-armar}
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    ulimits:
+      nofile: {soft: 65536, hard: 65536}
+    environment:
+      LR_ENTORNO: "prod"
+      LR_IP_PUBLICA: "185.147.157.33"
+      LR_PUERTO_LOGIN: "16101"
+      LR_PUERTO_JUEGO: "16102"
+      LR_PUERTO_CANJE: "16103"
+      LR_AUTH: "enenos"
+      LR_PASE_JUEGO: "loveritmo"
+      LR_PORTERO_URL: "https://ensayo.xn--eeos-gqab.link/cuentas"
+      R2_CUENTAS_CLAVE_PUBLICA: ${R2_CUENTAS_CLAVE_PUBLICA}
+      LR_PROXIES: "172.16.0.0/12,127.0.0.1"
+    ports:
+      - "0.0.0.0:16101:16101"
+      - "0.0.0.0:16102:16102"
+      - "127.0.0.1:16103:16103"
+    volumes:
+      - loveritmo_estado:/estado
+      - /opt/enenos/loveritmo_tablas:/tablas:ro
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  # ★ 11-dic LOVE RITMO (prueba): repo r2beatlatino/LoveRitmo, se actualiza solo (actualizar_loveritmo.sh prueba:
+  #   develop → LOVERITMO_PRUEBA_IMAGEN). Login 17101 y juego 17102 abiertos (⚠ Docker se salta el ufw:
+  #   publicar = abrir); el canje 17103 SÓLO en 127.0.0.1 (Caddy: /loveritmo-prueba/canje). Tablas del cliente montadas :ro.
+  loveritmo-prueba:
+    image: ${LOVERITMO_PRUEBA_IMAGEN:-loveritmo:sin-armar}
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    ulimits:
+      nofile: {soft: 65536, hard: 65536}
+    environment:
+      LR_ENTORNO: "prueba"
+      LR_IP_PUBLICA: "185.147.157.33"
+      LR_PUERTO_LOGIN: "17101"
+      LR_PUERTO_JUEGO: "17102"
+      LR_PUERTO_CANJE: "17103"
+      LR_AUTH: "enenos"
+      LR_PASE_JUEGO: "loveritmo-prueba"
+      LR_PORTERO_URL: "https://ensayo.xn--eeos-gqab.link/cuentas"
+      R2_CUENTAS_CLAVE_PUBLICA: ${R2_CUENTAS_CLAVE_PUBLICA}
+      LR_PROXIES: "172.16.0.0/12,127.0.0.1"
+    ports:
+      - "0.0.0.0:17101:17101"
+      - "0.0.0.0:17102:17102"
+      - "127.0.0.1:17103:17103"
+    volumes:
+      - loveritmo_prueba_estado:/estado
+      - /opt/enenos/loveritmo_tablas:/tablas:ro
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
 volumes:
   moderno_datos:        # ★ 21-nov las cuentas de Eñeñosbit 2027 (cuenta.json): es lo único que hay que mudar
   moderno_registros:    # ★ 21-nov los registros del server de Eñeñosbit 2027
   moderno_prueba_datos:     # ★ 21-nov las cuentas del server de PRUEBA de Eñeñosbit 2027 (aparte de prod)
   moderno_prueba_registros:
+  loveritmo_estado:          # ★ 11-dic las cuentas y personajes de Love Ritmo (accounts/characters.sqlite + backups)
+  loveritmo_prueba_estado:   # ★ 11-dic las del server de PRUEBA de Love Ritmo (aparte de prod)
