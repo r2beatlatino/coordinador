@@ -3001,10 +3001,13 @@ const circEstado = J => (J.g.circ = J.g.circ || { q: '', filtro: '', orden: 'exp
 const urlCirc = (J, id) => `#/j/${esc(J.jid)}/${J.env}/circulos${id != null ? '/' + Number(id) : ''}`;
 const pctDe = (a, b) => (b > 0 ? Math.min(100, Math.round((100 * a) / b)) : 0);
 const plural = (n, uno, varios) => `${miles(n)} ${Number(n) === 1 ? uno : varios}`;
-/* cuánto «huele»: cuentas nuevas pesan más que la EXP sin explicar, y ésta más que lo donado por los que se fueron */
-const sospecha = k => (Number(k.nuevos) || 0) * 4 + (k.exp_sin_explicar > 0 ? 2 : 0) + (k.donado_ex > 0 ? 1 : 0);
-const CIRC_FILTROS = [['', 'Todos'], ['nuevas', 'Con cuentas nuevas'], ['sin_explicar', 'EXP sin explicar'], ['afuera', 'Donado por ex-miembros']];
-const circFiltra = (k, f) => (f === 'nuevas' ? k.nuevos > 0 : f === 'sin_explicar' ? k.exp_sin_explicar > 0 : f === 'afuera' ? k.donado_ex > 0 : true);
+/* cuánto «huele»: las cuentas nuevas pesan más que lo donado por los que se fueron.
+   ★ 11-dic: la EXP que no sale de las donaciones (`exp_sin_explicar` del juego) NO es señal: desde el 05-dic los
+   círculos también suben con las CARRERAS de sus miembros (`circulos.exp_por_ronda`) y el juego no la guarda aparte.
+   En prod marcaba 35 de 51 círculos. Se muestra como «de carreras», sin sospecha. */
+const sospecha = k => (Number(k.nuevos) || 0) * 4 + (k.donado_ex > 0 ? 1 : 0);
+const CIRC_FILTROS = [['', 'Todos'], ['nuevas', 'Con cuentas nuevas'], ['afuera', 'Donado por ex-miembros']];
+const circFiltra = (k, f) => (f === 'nuevas' ? k.nuevos > 0 : f === 'afuera' ? k.donado_ex > 0 : true);
 
 async function cargarCirculos(J) {
   const C = circEstado(J); if (C.cargando) return;
@@ -3064,18 +3067,17 @@ function listaCirculos(J) {
   if (!C.t) return `<section class="caja" aria-labelledby="gCircT">${cab}${barra}</section>${esqueleto('Leyendo los círculos…')}`;
   if (!C.filas) return `<section class="caja" aria-labelledby="gCircT">${cab}${barra}${vacio('No se pudieron leer los círculos', C.err || 'Pruebe en un rato.')}</section>`;
   const kpi = (icono, k, v, d, cls = '') => `<div class="kpi"><div class="k">${ic(icono, 's14')}${k}</div><div class="v ${cls}">${v}</div><div class="d">${d}</div></div>`;
-  const nN = cuenta('nuevas'), nS = cuenta('sin_explicar'), nA = cuenta('afuera');
+  const nN = cuenta('nuevas'), nA = cuenta('afuera'), donadoTot = todas.reduce((s, k) => s + (Number(k.donado) || 0), 0);
   const kpis = `<div class="kpis g-kpis">
       ${kpi('circles', 'Círculos', miles(todas.length), C.q ? `con «${esc(C.q)}»` : todas.length >= 300 ? 'los 300 con más EXP' : 'todos')}
       ${kpi('user', 'Con cuentas nuevas', miles(nN), `miembros con la cuenta de menos de ${C.dias} días`, nN ? 'g-oro' : '')}
-      ${kpi('alert', 'EXP sin explicar', miles(nS), 'tienen más EXP que la que explica lo donado', nS ? 'g-rojo' : '')}
+      ${kpi('coins', 'Donado en total', compacto(donadoTot), 'Rcoin, entre estos círculos')}
       ${kpi('logout', 'Donado por ex-miembros', miles(nA), 'donaron y después se fueron')}</div>`;
   let filas = todas.filter(k => circFiltra(k, C.filtro));
   if (C.orden === 'sospecha') filas = [...filas].sort((a, b) => sospecha(b) - sospecha(a) || b.exp - a.exp);
   const fila = k => {
     const s = sospecha(k);
     const senas = [k.nuevos ? `<span class="chip oro">${ic('user', 's14')}${plural(k.nuevos, 'cuenta nueva', 'cuentas nuevas')}</span>` : '',
-      k.exp_sin_explicar > 0 ? `<span class="chip rojo" title="EXP que no sale de las donaciones">${ic('alert', 's14')}${compacto(k.exp_sin_explicar)} sin explicar</span>` : '',
       k.donado_ex > 0 ? `<span class="chip" title="Rcoin donado por jugadores que ya no están en el círculo">${ic('logout', 's14')}${compacto(k.donado_ex)} de afuera</span>` : '',
       k.logo_bloqueado ? `<span class="chip" title="El líder no puede subir imagen">${ic('lock', 's14')}imagen bloqueada</span>` : ''].filter(Boolean).join('');
     return `<tr class="click${s >= 6 ? ' marca-raro' : ''}" tabindex="0" role="link" data-ir="${urlCirc(J, k.id)}" aria-label="Abrir el círculo ${esc(k.nombre)}">
@@ -3091,7 +3093,7 @@ function listaCirculos(J) {
     : vacio(C.q ? `Ningún círculo con «${esc(C.q)}»` : 'Ningún círculo con ese filtro', C.filtro ? 'Bien: no hay nada de eso ahora.' : 'Pruebe con otro nombre o con el número.');
   return `<section class="caja" aria-labelledby="gCircT">${cab}${barra}</section>${kpis}
     <section class="caja" aria-label="La lista de círculos"><div class="caja-cuerpo">${tabla}
-      <p class="tenue g-nota">${ic('info', 's14')}<span>«Sin explicar» = la EXP que tiene el círculo y que no sale de lo que donaron (lo esperable es 0). Toque un círculo para ver quién donó cuánto.</span></p></div></section>`;
+      <p class="tenue g-nota">${ic('info', 's14')}<span>La EXP de un círculo sube con las donaciones y también con las carreras de sus miembros: lo que delata la trampa es QUIÉN donó (cuentas nuevas, misma IP). Toque un círculo para verlo.</span></p></div></section>`;
 }
 
 /* ── la FICHA de un círculo ───────────────────────────────────────────────────────────────────── */
@@ -3108,12 +3110,11 @@ function fichaCirculo(J) {
   /* el veredicto, en una frase: lo primero que se lee */
   const motivos = [];
   if (nuevasDon.length) motivos.push(`<b>${plural(nuevasDon.length, 'cuenta nueva donó', 'cuentas nuevas donaron')}</b> ${miles(nuevasDon.reduce((s, m) => s + m.donado, 0))} Rcoin: hasta el <b>${pctDe(apNuevas, k.exp)} %</b> de la EXP del círculo.`);
-  if (sinExp > 0) motivos.push(`Tiene <b>${miles(sinExp)} de EXP sin explicar</b>: más de lo que explican sus donaciones.`);
   if (k.nivel_por_exp < k.nivel) motivos.push(`Está en <b>nivel ${k.nivel}</b>, pero con su EXP le alcanzaría sólo para el ${k.nivel_por_exp}.`);
   if (ip) motivos.push(`<b>${plural(ip, 'miembro comparte', 'miembros comparten')} IP</b> con otro del mismo círculo.`);
   const veredicto = motivos.length
-    ? `<div class="conclusion ${nuevasDon.length || sinExp > 0 ? 'raro' : 'mirar'}" role="status">${ic('alert', 's20')}<div><b>Hay algo para mirar.</b>${motivos.map(m => `<small>${m}</small>`).join('')}</div></div>`
-    : `<div class="conclusion ok" role="status">${ic('check', 's20')}<div><b>Nada raro.</b><small>La EXP cuadra con lo donado y ninguna cuenta nueva donó.</small></div></div>`;
+    ? `<div class="conclusion ${nuevasDon.length ? 'raro' : 'mirar'}" role="status">${ic('alert', 's20')}<div><b>Hay algo para mirar.</b>${motivos.map(m => `<small>${m}</small>`).join('')}</div></div>`
+    : `<div class="conclusion ok" role="status">${ic('check', 's20')}<div><b>Nada raro.</b><small>Ninguna cuenta nueva donó y nadie comparte IP con otro miembro.</small></div></div>`;
   const i = k.imagen;
   const logo = i ? `<button type="button" class="g-circ-logo${F.ver ? '' : ' borrosa'}" data-accion="g-circ-ver" title="${F.ver ? 'Toque para volver a taparla' : 'Está borrosa por si es ofensiva: toque para verla'}" aria-pressed="${F.ver}">
         <img src="api/gestion/${encodeURIComponent(J.jid)}/${J.env}/circulo/${Number(k.id)}/logo?v=${Number(i.version)}" alt="La imagen del círculo"><span class="g-circ-ojo">${ic(F.ver ? 'eyeoff' : 'eye', 's16')}</span></button>`
@@ -3129,7 +3130,7 @@ function fichaCirculo(J) {
   const kpis = `<div class="kpis g-kpis g-circ-kpis">
       ${kpi('trophy', 'Nivel', Number(k.nivel), k.nivel_por_exp < k.nivel ? `<span class="baja">con su EXP: nivel ${k.nivel_por_exp}</span>` : 'cuadra con su EXP', k.nivel_por_exp < k.nivel ? 'g-rojo' : '')}
       ${kpi('sparkle', 'EXP', miles(k.exp), `${barraExp}tope del nivel: ${miles(k.tope)}`)}
-      ${kpi('coins', 'Donado', `${miles(k.donado)}<small>Rcoin</small>`, sinExp > 0 ? `explica ${miles(k.exp_explicada)} · <span class="baja">${miles(sinExp)} sin explicar</span>` : `explica ${miles(k.exp_explicada)} de EXP`)}
+      ${kpi('coins', 'Donado', `${miles(k.donado)}<small>Rcoin</small>`, sinExp > 0 ? `explica ${miles(k.exp_explicada)} de EXP · ${miles(sinExp)} vinieron de las carreras` : `explica ${miles(k.exp_explicada)} de EXP`)}
       ${kpi('users', 'Miembros', miles(k.miembros.length), nuevas.length ? `<span class="g-oro">${plural(nuevas.length, 'con cuenta nueva', 'con cuenta nueva')}</span> (menos de ${k.cuenta_nueva_dias} días)` : 'ninguna cuenta nueva')}
       ${kpi('coins', 'Dinero de círculo', miles(k.dinero), 'para la tienda del círculo')}</div>`;
   return `${volver}${hero}${veredicto}${kpis}${miembrosCirculo(J, F)}${quitarCirculo(J, F)}${imagenCirculo(J, F)}`;
