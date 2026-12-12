@@ -42,4 +42,8 @@
   - [ ] fase B: adentro de cada juego (resumen, conectados, fichas, sanciones) — pide la API interna de cada juego
   - [x] contenido dinámico del launcher (asistencia, ruleta, avisos del lobby), fecha de lanzamientos desde el panel y Novedades: servidor + panel en local (rama `fase-b`, sin push) — 20-nov. Al publicar: el arte de las vistas previas en `panel_arte/` (lista en PANEL_COORDINADOR.md §5)
   - [ ] fase D: suspender en toda la red, auditoría completa, «Generar backup», conectar un juego
-- [ ] **4 · `RECONSTRUIR.md` completo + el simulacro** (levantar todo en una máquina vacía sólo con los repos y el respaldo) — espera al panel nuevo
+- [ ] **4 · `RECONSTRUIR.md` completo + el simulacro** (levantar todo en una máquina vacía sólo con los repos y el respaldo)
+  - [x] un solo comando, `herramientas/respaldo/restaurar.py`, + `exportar_imagenes.sh` — 12-dic
+  - [x] simulacro en WSL sin internet: 13 de 13 servicios sanos en 49 s, se entra a los juegos (RECONSTRUIR.md §3) — 12-dic
+  - [ ] igualar los compose de la repo con los del VPS (Navidad, Lucky Star y el panel de Eñeñosbit sólo están allá) y sumar el vigilante
+  - [ ] repetirlo en un VPS de verdad (DNS, certificados, entrada desde internet)

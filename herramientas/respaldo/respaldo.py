@@ -123,9 +123,10 @@ def armar(lista, origen, salida, para, ahora=None, nombre="enenos_respaldo"):
             else:
                 # archivo por archivo (no copytree): una base de la lista puede vivir ADENTRO de esta carpeta (EDA:
                 # estado-prod/porteria.db) y ya estar copiada; la carpeta anota sólo lo suyo
-                ignorar = c.get("ignorar", [])
+                # `solo`: de una carpeta enorme (releases: 23 GB), únicamente lo que calza (ruta relativa, con *)
+                ignorar, solo = c.get("ignorar", []), c.get("solo")
                 item["archivos"], item["bytes"] = {}, 0
-                for q in sorted(src.rglob("*")):
+                for q in sorted(src.rglob("*") if not solo else {x for pat in solo for x in src.glob(pat)}):
                     rel = q.relative_to(src)
                     if any(fnmatch.fnmatch(parte, pat) for parte in rel.parts for pat in ignorar) or not q.is_file():
                         continue

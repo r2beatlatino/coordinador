@@ -14,6 +14,7 @@
     { "nombre": "R2Beat 2013 prueba · base del juego", "tipo": "sqlite", "ruta": "var/lib/docker/volumes/enenos_r2beat2013_prueba_datos/_data/datos.db", "opcional": true },
     { "nombre": "R2Beat 2013 prueba · base del panel", "tipo": "sqlite", "ruta": "var/lib/docker/volumes/enenos_r2beat2013_prueba_datos/_data/panel.db", "opcional": true },
     { "nombre": "R2Beat 2013 prueba · LLAVE de las máquinas", "tipo": "archivo", "ruta": "var/lib/docker/volumes/enenos_r2beat2013_prueba_datos/_data/datos.maquina.key", "opcional": true },
+    { "nombre": "R2Beat 2013 prueba · tablas, notas y exe que lee el server", "tipo": "carpeta", "ruta": "opt/enenos/prueba/juego", "ignorar": ["*.antes*"] },
     { "nombre": "R2Beat 2013 prueba · lo privado que va encima de develop", "tipo": "carpeta", "ruta": "opt/enenos/prueba/panel_encima", "opcional": true },
     { "nombre": "GunBound · base", "tipo": "sqlite", "ruta": "var/lib/docker/volumes/enenos_gunbound_datos/_data/gunbound.db" },
     { "nombre": "GunBound prueba · base", "tipo": "sqlite", "ruta": "var/lib/docker/volumes/enenos_gunbound_prueba_datos/_data/gunbound.db", "opcional": true },
@@ -50,6 +51,7 @@
     { "nombre": "casa · compose de este VPS (override)", "tipo": "archivo", "ruta": "opt/enenos/docker-compose.override.yml" },
     { "nombre": "casa · a qué server va cada cuenta (puerta)", "tipo": "archivo", "ruta": "var/lib/docker/volumes/enenos_puerta_datos/_data/mapa.json", "opcional": true },
     { "nombre": "casa · la zona web del launcher", "tipo": "carpeta", "ruta": "opt/enenos/zona", "opcional": true },
+    { "nombre": "casa · parches: el launcher publicado y la lista de cada versión (sin los archivos del cliente)", "tipo": "carpeta", "ruta": "opt/enenos/releases", "solo": ["*/manifest.json", "r2.json", "launcher/Launcher.exe"] },
     { "nombre": "casa · vigilante", "tipo": "archivo", "ruta": "usr/local/bin/vigilante_enenos.sh", "opcional": true },
     { "nombre": "casa · llave para bajar el repo de Eñeñosbit", "tipo": "archivo", "ruta": "root/.ssh/enenosbit_deploy", "opcional": true },
     { "nombre": "casa · configuración ssh de root", "tipo": "archivo", "ruta": "root/.ssh/config", "opcional": true }
