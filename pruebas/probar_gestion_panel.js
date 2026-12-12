@@ -1,6 +1,6 @@
 'use strict';
 /* ★ 11-dic — la gestión de LOVE RITMO en el panel (servidor/panel/panel.js): las salas con «Bots», cambiar nivel / apodo,
-   borrar (sólo ADMIN) y la ropa. Todo sale de lo que el juego DECLARA en `capacidades` y de los permisos de la cuenta.
+   borrar (sólo ADMIN; ★ ranuras: en el juego ahora ARCHIVA), los ARCHIVADOS con «Restaurar» y la ropa. Todo sale de lo que el juego DECLARA en `capacidades` y de los permisos de la cuenta.
    Sin dependencias ni red: ejecuta el JS real del panel con un DOM mínimo (como probar_contenido_panel.js).
    Cada regla con su control al revés (⟲): GunBound (sólo ver/aviso/echar/moneda) se ve igual que antes.
    node pruebas/probar_gestion_panel.js */
@@ -57,7 +57,7 @@ run(`
   await run(`(async () => { pedidos = []; proxima = r => ({ ok: true, status: 200, d: r.endsWith('salud') ? { en_linea: true, jugando: 0 } : { filas: [] } }); await cargarTableroC(G1); })()`);
   ok(run(`!pedidos.some(p => /salas/.test(p.ruta)) && G1.g.salasC === null`), '⟲ el tablero de GunBound no pide salas');
   ok(run(`!/gTSal|data-accion="g-bots"/.test(cuerpoTableroC(G1))`), '⟲ y no muestra la lista de Salas');
-  ok(run(`!/Cambiar el nivel|Borrar|Poner o sacar bots|Dar ropa/.test(capacidadesHtml(G1)) && /Este juego todavía no|Usted puede/.test(capacidadesHtml(G1))`),
+  ok(run(`!/Cambiar el nivel|Borrar|Archivar|Poner o sacar bots|Dar ropa/.test(capacidadesHtml(G1)) && /Este juego todavía no|Usted puede/.test(capacidadesHtml(G1))`),
     '⟲ «Lo que se puede hacer aquí» no suma filas de cosas que GunBound no declara');
   ok(run(`(h => !/gTCam|gTRopa|g-nivel-c|g-borrar-c|g-ropa/.test(h) && /gTMon/.test(h))(conFicha(G1, { id: 7, nick: 'Gb', campos: [], monedas: { oro: 5 } }))`),
     '⟲ la ficha de GunBound: monedas sí, ni «Cambiar» ni «Ropa»');
@@ -73,10 +73,12 @@ run(`
   ok(/disabled title="En plena partida/.test(tab), '⟲ la sala en partida: «Bots» apagado, con el porqué');
   ok(/precisión 80 a 95/.test(tab) && (tab.match(/<i class="bot"><\/i>/g) || []).length === 2, 'los bots con su precisión y sus lugares en oro');
   const capA = run(`capacidadesHtml(A)`);
-  ok(/Cambiar el nivel/.test(capA) && /Poner o sacar bots/.test(capA) && /Borrar un personaje/.test(capA), 'lo nuevo aparece en «Lo que se puede hacer aquí»');
+  ok(/Cambiar el nivel/.test(capA) && /Poner o sacar bots/.test(capA) && /Archivar un personaje y restaurarlo/.test(capA) && !/Borrar un personaje/.test(capA),
+    'lo nuevo aparece en «Lo que se puede hacer aquí» (borrar se llama «Archivar»)');
   const fa = run(`conFicha(A)`);
   ok(/data-accion="g-nivel-c"/.test(fa) && /Hoy: 12/.test(fa) && /data-accion="g-apodo-c"/.test(fa), 'cambiar el nivel (con el de hoy) y el apodo');
-  ok(/data-accion="g-borrar-c"/.test(fa), 'el ADMIN ve «Borrar el personaje»');
+  ok(/data-accion="g-borrar-c"/.test(fa) && /Archivar el personaje \(no se pierde nada\)/.test(fa) && !/Borrar el personaje/.test(fa),
+    'el ADMIN ve «Archivar el personaje (no se pierde nada)» (ya no «Borrar»)');
   ok(!/g-cuerpo-c/.test(fa), '⟲ «Cambiar el cuerpo» no aparece si el juego no declara «cuerpo»');
   ok(/id="gTRopa"/.test(fa) && /3 prendas · 1 puesta/.test(fa) && /chip cian">Puesta/.test(fa), 'la ropa, con lo puesto marcado');
   ok(/Gorro &lt;i&gt;rosa&lt;\/i&gt;/.test(fa) && !/<i>rosa<\/i>/.test(fa), '⟲ el nombre de la prenda va escapado');
@@ -94,7 +96,7 @@ run(`
   const fm = run(`conFicha(M)`);
   ok(/data-accion="g-nivel-c"/.test(fm), 'el nivel se puede');
   ok(!/data-accion="g-apodo-c"/.test(fm) && /g-herr off[^]*Cambiar el apodo/.test(fm), '⟲ el apodo, con candado («Lo asigna un ADMIN»)');
-  ok(!/g-borrar-c|Borrar el personaje/.test(fm), '⟲ «Borrar» ni se muestra (es sólo de un ADMIN, no se asigna)');
+  ok(!/g-borrar-c|Borrar el personaje|Archivar el personaje/.test(fm), '⟲ «Archivar» ni se muestra (es sólo de un ADMIN, no se asigna)');
   ok(!/data-accion="g-ropa-quitar"/.test(fm) && !/data-accion="g-ropa-dar"/.test(fm) && !/data-accion="g-ropa-poner"/.test(fm) && /Quitar ropa: lo asigna un ADMIN/.test(fm),
     '⟲ la ropa se ve, pero sin quitar, dar ni vestir');
   ok(/Sólo un ADMIN/.test(run(`capacidadesHtml(M)`)), '⟲ en «Lo que se puede hacer aquí», borrar dice «Sólo un ADMIN»');
@@ -114,6 +116,43 @@ run(`
   ok(run(`puedeCuerpo(Object.assign(pagina('loveritmo', Object.assign({}, CAP_LR, { acciones: CAP_LR.acciones.concat(['cuerpo']) }), BASE.concat(['apodo'])), {}))
        && !puedeCuerpo(pagina('loveritmo', CAP_LR, BASE.concat(['apodo'])))`),
     '«cuerpo» se usa con el permiso «apodo», sólo si el juego lo declara');
+
+  console.log('5 · ★ ranuras: los ARCHIVADOS de una persona (sólo ADMIN) y «Restaurar»');
+  run(`var ARCH = { filas: [{ id: 31, nick: 'Vie<b>ja</b>', sexo: 'f', nivel: 12, archivado: 1765400000, quien: 'launcher:10000001', motivo: 'lo <i>archivó</i> el jugador' },
+                            { id: 'lr-32', nick: 'Otra', sexo: 'm', nivel: 3, archivado: null, quien: null, motivo: null }] };
+       var tic = () => new Promise(r => setTimeout(r, 0));
+       proxima = r => ({ ok: true, status: 200, d: r.includes("/archivados?") ? ARCH : { filas: [] } });
+       var AA = pagina('loveritmo', CAP_LR, BASE.concat(['borrar']), 'admin');`);
+  await run(`(async () => { pedidos = []; await buscarPersonas(AA, '10000001'); await tic(); })()`);
+  ok(run(`pedidos.some(p => p.ruta === 'gestion/loveritmo/live/archivados?enenos_id=10000001') && pedidos.some(p => p.ruta === 'gestion/loveritmo/live/buscar?q=10000001')`),
+    'buscar un Eñeños-ID: además de sus personajes, pide sus archivados (GET archivados?enenos_id=)');
+  const ar = run(`archivadosHtml(AA)`);
+  ok(/id="gTArch"/.test(ar) && /Eñeños-ID 10000001/.test(ar) && (ar.match(/data-accion="g-restaurar"/g) || []).length === 2, 'la sección «Archivados», con «Restaurar» en cada uno');
+  ok(/Vie&lt;b&gt;ja&lt;\/b&gt;/.test(ar) && !/Vie<b>ja/.test(ar) && /lo &lt;i&gt;archivó/.test(ar), '⟲ el apodo y el motivo van escapados');
+  ok(/data-id="lr-32"/.test(ar) && /nivel 12/.test(ar) && /mujer/.test(ar) && /por launcher:10000001/.test(ar), 'id de texto, nivel, sexo y quién lo archivó');
+  ok(/y también los que están archivados/.test(run(`edPersonas(AA)`)) && /id="gArch"/.test(run(`edPersonas(AA)`)), 'la nota del buscador lo cuenta, y la sección va debajo de los resultados');
+  await run(`(async () => { pedidos = []; await buscarPersonas(AA, 'Luna'); await tic(); })()`);
+  ok(run(`!pedidos.some(p => /archivados/.test(p.ruta)) && AA.g.arch === null && archivadosHtml(AA) === ''`), '⟲ buscar por apodo: no pide archivados y la sección se va');
+  await run(`(async () => { pedidos = []; proxima = r => ({ ok: true, status: 200, d: /archivados/.test(r) ? { filas: [] } : { filas: [] } }); await buscarPersonas(AA, '10000002'); await tic(); })()`);
+  ok(/no tiene personajes archivados en Love Ritmo/.test(run(`archivadosHtml(AA)`)), 'sin archivados: lo dice');
+  await run(`(async () => { proxima = r => (/archivados/.test(r) ? { ok: false, status: 503, d: { error: 'El <b>juego</b> no contesta' } } : { ok: true, status: 200, d: { filas: [] } }); await buscarPersonas(AA, '10000003'); await tic(); })()`);
+  ok(/El &lt;b&gt;juego&lt;\/b&gt; no contesta/.test(run(`archivadosHtml(AA)`)), '⟲ el error del juego, escapado');
+  run(`var MM = pagina('loveritmo', CAP_LR, BASE.concat(['nivel', 'apodo', 'item/dar', 'item/quitar', 'bots', 'moneda']), 'moderador');
+       var GG = pagina('gunbound', CAP_GB, BASE.concat(['moneda', 'borrar']), 'admin');`);
+  await run(`(async () => { pedidos = []; await buscarPersonas(MM, '10000001'); await buscarPersonas(GG, '10000001'); await tic(); })()`);
+  ok(run(`!pedidos.some(p => /archivados/.test(p.ruta)) && archivadosHtml(MM) === '' && archivadosHtml(GG) === ''`),
+    '⟲ un moderador (ni con todo lo asignable) y un juego que no declara «borrar»: ni se pide ni se muestra');
+  ok(run(`!/también los que están archivados/.test(edPersonas(MM))`), '⟲ y la nota del buscador no lo promete');
+  run(`S.jc = AA; proxima = r => ({ ok: true, status: 200, d: r.includes("/archivados?") ? ARCH : { filas: [] } });`);
+  await run(`(async () => { await buscarPersonas(AA, '10000001'); await tic(); pedidos = []; proxima = (r, c) => (r === 'gestion' ? { ok: true, status: 200, d: { ok: true } } : { ok: true, status: 200, d: r.includes("/archivados?") ? { filas: [] } : { filas: [] } });
+    globalThis.rr = await restaurarC(AA, 'lr-32', 2); await tic(); })()`);
+  ok(run(`pedidos[0].ruta === 'gestion' && JSON.stringify(pedidos[0].cuerpo) === JSON.stringify({ juego: 'loveritmo', entorno: 'live', ruta: 'restaurar', cuerpo: { id: 'lr-32', ranura: 2 } })`),
+    'restaurar: POST restaurar {id, ranura} (el id con su tipo)');
+  ok(run(`rr.ok && pedidos.some(p => p.ruta === 'gestion/loveritmo/live/archivados?enenos_id=10000001')`), 'y después vuelve a pedir los archivados');
+  await run(`(async () => { pedidos = []; proxima = { ok: false, status: 409, d: { error: 'La ranura 2 está ocupada.' } }; globalThis.rr = await restaurarC(AA, 31, 2); await tic(); })()`);
+  ok(run(`!rr.ok && rr.d.error === 'La ranura 2 está ocupada.' && pedidos.length === 1`), '⟲ el juego dice que no (409): el error vuelve al formulario y no se recarga nada');
+  await run(`(async () => { pedidos = []; globalThis.rr = await restaurarC(MM, 31, 2); })()`);
+  ok(run(`!rr.ok && pedidos.length === 0`), '⟲ un moderador no restaura: no sale nada');
 
   console.log(`\n✔ probar_gestion_panel: ${controles} controles`);
 })().catch(e => { console.error(e); process.exit(1); });

@@ -92,8 +92,9 @@ SOLO_ADMIN = {"seguridad/ajustes": "Cambiar los interruptores de seguridad (tope
               #   hilo (`regalo_global.py`) y contesta enseguida: el panel mira el avance con GET.
               "item/dar_todos": "Dar un ítem a todos los jugadores activos (R2Beat 2013)",
               # ★ 11-dic (Love Ritmo, contrato1): borrar un personaje (la cuenta queda). El juego pide el apodo actual
-              #   como confirmación y hace una copia de seguridad de sus bases antes ⇒ sólo ADMIN
-              "borrar": "Borrar un personaje (el juego hace una copia de seguridad antes)"}
+              #   como confirmación ⇒ sólo ADMIN. ★ 11-dic (ranuras): del lado del juego ahora ARCHIVA (no se pierde
+              #   nada: libera la ranura y el nombre); la misma acción mira los archivados y los RESTAURA
+              "borrar": "Archivar un personaje y restaurarlo (no se pierde nada)"}
 # lo de SOLO_ADMIN que tiene cada tipo de servidor (para `permisos_internos`: lo que un ADMIN puede en ESE juego)
 SOLO_ADMIN_DE = {"r2beat": ("seguridad/ajustes", "seguridad/permitir", "seguridad/castigos", "seguridad/sancionar",
                             "item/dar_todos"),
@@ -194,7 +195,10 @@ RUTAS_CONTRATO1 = [
     ("POST", r"nivel", "nivel"),                 # {id, nivel}
     ("POST", r"apodo", "apodo"),                 # {id, apodo}
     ("POST", r"cuerpo", "apodo"),                # {id, forma} (si el juego declara «cuerpo»)
-    ("POST", r"borrar", "borrar"),               # {id, confirmar: <apodo actual>} — SOLO_ADMIN
+    ("POST", r"borrar", "borrar"),               # {id, confirmar: <apodo actual>} — SOLO_ADMIN. El juego ARCHIVA
+    # ★ 11-dic (ranuras): los ARCHIVADOS de una persona y restaurar uno — SOLO_ADMIN (la acción «borrar»)
+    ("GET", r"archivados", "borrar"),            # ?enenos_id= → {filas: [{id, nick, sexo, nivel, archivado, quien, motivo}]}
+    ("POST", r"restaurar", "borrar"),            # {id, ranura}
     ("POST", r"bots", "bots"),                   # {sala, cantidad, precision?}
     ("POST", r"item/dar", "item/dar"),           # {id, item_sn, dias?}
     ("POST", r"item/quitar", "item/quitar"),     # {id, uid}
@@ -283,16 +287,31 @@ def _http(url, ruta, query, cuerpo, quien, admin):
         return 503, {"error": "El servidor del juego no contesta ahora. Pruebe en un rato."}
 
 
-def personajes_launcher(uid, jid, entorno="live"):
-    """Personajes de la cuenta autenticada; contrato público cerrado, sin datos del panel."""
-    if jid != "r2beat-moderno":
-        return 404, {"error": "este juego no tiene personajes en el launcher"}
+# ★ 11-dic: los juegos que publican sus personajes en el launcher (`GET personajes?enenos_id=` por su puerta contrato1),
+#   y los que además dejan que el JUGADOR archive uno suyo (`POST personajes/archivar`). Listas cerradas.
+PERSONAJES_LAUNCHER = ("r2beat-moderno", "loveritmo")
+ARCHIVAR_LAUNCHER = ("loveritmo",)
+
+
+def _fuente_launcher(jid, entorno, lista, no_esta="este juego no tiene personajes en el launcher"):
+    """-> ((tipo, url), pase, None) o (None, None, (código, error)). El pase de test es «<jid>-prueba»."""
+    if jid not in lista:
+        return None, None, (404, {"error": no_esta})
     if entorno not in ("live", "test"):
-        return 400, {"error": "entorno: live o test"}
+        return None, None, (400, {"error": "entorno: live o test"})
     pase = jid + ("-prueba" if entorno == "test" else "")
     fuente = fuentes().get(pase)
     if not fuente or fuente[0] != "contrato1":
-        return 503, {"error": "el servidor de ese juego todavía no publica sus personajes"}
+        return None, None, (503, {"error": "el servidor de ese juego todavía no publica sus personajes"})
+    return fuente, pase, None
+
+
+def personajes_launcher(uid, jid, entorno="live"):
+    """Personajes de la cuenta autenticada; contrato público cerrado, sin datos del panel.
+    ★ 11-dic: también Love Ritmo, y `ranura` (1..maximo) cuando el juego la manda."""
+    fuente, _pase, mal = _fuente_launcher(jid, entorno, PERSONAJES_LAUNCHER)
+    if mal:
+        return mal
     fallo = 502, {"error": "no pudimos traer tus personajes"}
     try:
         cod, datos = _http(fuente[1], "personajes", {"enenos_id": uid}, None, f"launcher:{uid}", False)
@@ -303,7 +322,7 @@ def personajes_launcher(uid, jid, entorno="live"):
     maximo, filas = datos.get("maximo"), datos.get("personajes")
     if type(maximo) is not int or not 0 <= maximo <= 8 or not isinstance(filas, list) or len(filas) > maximo:
         return fallo
-    personajes = []
+    personajes, ranuras = [], set()
     campos = ("id", "nick", "sexo", "nivel", "conectado")
     for p in filas:
         if (not isinstance(p, dict) or any(k not in p for k in campos)
@@ -313,10 +332,57 @@ def personajes_launcher(uid, jid, entorno="live"):
                 or type(p["conectado"]) is not bool):
             return fallo
         fila = {k: p[k] for k in campos}
+        if "ranura" in p:            # ★ 11-dic: la casilla del launcher; una ranura mala o repetida cierra todo (502)
+            r = p["ranura"]
+            if type(r) is not int or not 1 <= r <= maximo or r in ranuras:
+                return fallo
+            ranuras.add(r)
+            fila["ranura"] = r
         if "apariencia" in p:
             fila["apariencia"] = _apariencia(p["apariencia"])
         personajes.append(fila)
     return 200, {"ok": True, "personajes": personajes, "maximo": maximo}
+
+
+def archivar_launcher(P, uid, jid, pid, entorno="live", ahora=None):
+    """★ 11-dic · el JUGADOR archiva uno de SUS personajes desde el launcher (Bearer; la ruta está en `portero.py`).
+    Archivar no borra nada en el juego: libera la ranura y el nombre (un ADMIN lo puede restaurar desde el panel).
+    Al juego viaja SÓLO el Eñeños ID de la sesión y el id del personaje; él contesta 404 si no es de esa persona y 409
+    si no se puede (conectado, pareja, anillo, Fam): esos dos llegan tal cual. Freno por cuenta y auditoría."""
+    fuente, pase, mal = _fuente_launcher(jid, entorno, ARCHIVAR_LAUNCHER,
+                                         "en este juego no se archivan personajes desde el launcher")
+    if mal:
+        return mal
+    if not isinstance(pid, str) or not re.fullmatch(r"[0-9]{1,12}", pid):
+        return 400, {"error": "ese personaje no existe"}
+    ahora = time.time() if ahora is None else ahora
+    freno = [f"archivar:u:{int(uid)}"]
+    if P._frenado(freno, ahora):
+        return 429, {"error": "Demasiados intentos. Espera unos minutos."}
+    P._anotar_fallo(freno, ahora)             # (cuenta CADA pedido que llega hasta acá, no sólo los que fallan)
+    if P.estado_r2beat(uid) != "ok":
+        return 403, {"error": "Esta cuenta ya no puede entrar."}
+    if P.baneo_vigente(uid, pase, ahora):
+        return 403, {"error": "Tu cuenta está suspendida en este juego."}
+    fallo = 502, {"error": "no pudimos archivar tu personaje"}
+    try:
+        cod, datos = _http(fuente[1], "personajes/archivar", None, {"enenos_id": int(uid), "id": int(pid)},
+                           f"launcher:{uid}", False)
+    except (OSError, ValueError, TypeError):
+        return fallo
+    if cod in (404, 409):
+        err = datos.get("error") if isinstance(datos, dict) else None
+        if not isinstance(err, str) or not err.strip():
+            err = "ese personaje no existe" if cod == 404 else "ese personaje no se puede archivar ahora"
+        return cod, {"error": err.strip()[:300]}
+    if cod != 200 or not isinstance(datos, dict) or datos.get("ok") is not True:
+        return fallo
+    try:
+        P._auditar(f"launcher:{int(uid)}", "launcher · archivar personaje", int(uid), pase,
+                   f"personaje #{int(pid)} · lo archivó el jugador desde el launcher")
+    except Exception as e:                              # noqa: BLE001 — ya está archivado: no se le miente al jugador
+        P._log(f"⚠ auditoría de archivar (launcher:{uid}, {pase}, #{pid}): {e!r}")
+    return 200, {"ok": True}
 
 
 def _entero(v, hasta=2 ** 31 - 1):
@@ -766,7 +832,7 @@ def detalle_auditoria(url, ruta, cuerpo, quien, admin):
             return ("aviso «" + str(cuerpo.get("texto") or cuerpo.get("mensaje") or "")[:90] + "»")[:200]
         if ruta == "echar":
             return f"#{cuerpo.get('id')}" + (f" · motivo «{str(cuerpo.get('motivo'))[:80]}»" if cuerpo.get("motivo") else "")
-        if ruta in ("moneda", "nivel", "apodo", "cuerpo", "borrar", "bots", "item/dar", "item/quitar", "ropa/poner"):
+        if ruta in ("moneda", "nivel", "apodo", "cuerpo", "borrar", "restaurar", "bots", "item/dar", "item/quitar", "ropa/poner"):
             return _detalle_c1(url, ruta, cuerpo, quien, admin)          # ★ 11-dic: las del contrato (Love Ritmo)
         return ruta[:120]
     uid, sub = m.group(1), m.group(2)
@@ -913,11 +979,14 @@ def _cuerpo_c1(ruta, cuerpo):
                 return None, (400, {"error": "La precisión va de 0 a 100."})
             out["precision"] = pr
         return out, None
-    if ruta not in ("nivel", "apodo", "cuerpo", "borrar", "item/dar", "item/quitar", "ropa/poner"):
+    if ruta not in ("nivel", "apodo", "cuerpo", "borrar", "restaurar", "item/dar", "item/quitar", "ropa/poner"):
         return cuerpo, None
     pid = _id_c1(c.get("id"))
     if pid is None:
         return None, (400, {"error": "Falta el personaje."})
+    if ruta == "restaurar":                                  # ★ 11-dic (ranuras): en qué casilla vuelve
+        r = _ent(c.get("ranura"), 1, 8)
+        return ({"id": pid, "ranura": r}, None) if r is not None else (None, (400, {"error": "Elija la ranura."}))
     if ruta == "nivel":
         n = _ent(c.get("nivel"), 1, 9999)
         return ({"id": pid, "nivel": n}, None) if n is not None else (None, (400, {"error": "El nivel tiene que ser un número desde 1."}))
@@ -976,7 +1045,9 @@ def _detalle_c1(url, ruta, c, quien, admin):
     elif ruta == "cuerpo":
         que = f"cuerpo → {c.get('forma')}"
     elif ruta == "borrar":
-        que = "borró el personaje (la cuenta queda)"
+        que = "archivó el personaje (no se pierde nada)"
+    elif ruta == "restaurar":
+        que = f"restauró el personaje en la ranura {c.get('ranura')}"
     elif ruta == "item/dar":
         que = f"prenda #{c.get('item_sn')} · " + (f"{c.get('dias')} días" if c.get("dias") else "permanente")
     elif ruta == "item/quitar":

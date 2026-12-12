@@ -50,7 +50,9 @@ estos campos, con su tipo; un cuerpo malo: 400 sin viajar). Cualquier respuesta 
 | `POST nivel {id, nivel}` | `{"ok", "antes": {"nivel", "exp"}, "despues": {"nivel", "exp"}, "en_vivo", "nota"?}` | nivel | `nivel` |
 | `POST apodo {id, apodo}` | `{"ok", "antes", "despues", "en_vivo", "nota"?}` (409 si ya lo usa otro) | apodo | `apodo` |
 | `POST cuerpo {id, forma}` | cambia el cuerpo (`forma`: número o texto corto) | apodo | `cuerpo` |
-| `POST borrar {id, confirmar}` | borra el personaje (la cuenta queda). `confirmar` = el apodo actual. `{"ok", "copia": true}` | **borrar (sólo ADMIN)** | `borrar` |
+| `POST borrar {id, confirmar}` | ★ ranuras: **archiva** el personaje (no borra nada: libera la ranura y el nombre; la cuenta queda). `confirmar` = el apodo actual. `{"ok"}` | **borrar (sólo ADMIN)** | `borrar` |
+| `GET archivados?enenos_id=` | ★ ranuras: los archivados de esa persona. `{"filas": [{"id", "nick", "sexo", "nivel", "archivado", "quien", "motivo"}]}` | **borrar (sólo ADMIN)** | `borrar` |
+| `POST restaurar {id, ranura}` | ★ ranuras: lo devuelve a la lista de su dueño en esa ranura (409 si está ocupada o el nombre ya lo usa otro) | **borrar (sólo ADMIN)** | `borrar` |
 | `POST bots {sala, cantidad, precision?}` | deja la sala con `cantidad` bots; `precision` 0-100 para todos. `{"ok", "sala", "antes", "bots", "precision": [..]}` | bots | `bots` |
 | `POST item/dar {id, item_sn, dias?}` | le da una prenda (sin `dias` = permanente). `{"ok", "uid", "en_vivo", "nota"?}` | item/dar | `item/dar` |
 | `POST item/quitar {id, uid}` | le quita una prenda (`uid` = la del inventario). `{"ok", "en_vivo", "nota"?}` | item/quitar | `item/quitar` |
@@ -59,7 +61,49 @@ estos campos, con su tipo; un cuerpo malo: 400 sin viajar). Cualquier respuesta 
 - `ficha/<id>` puede traer `"inventario": [{"uid", "item_sn", "nombre", "parte", "puesto", "vence"?}]` (la sección
   **Ropa**) y `"apariencia": {"cuerpo", …}`.
 - Los rangos finos (nivel 1-99, 0-5 bots, el largo del apodo) los controla el juego y contesta su error; el
-  Coordinador sólo exige el tipo (nivel ≥ 1, bots 0-99, precisión 0-100, días 1-3650).
+  Coordinador sólo exige el tipo (nivel ≥ 1, bots 0-99, precisión 0-100, días 1-3650, ranura 1-8).
+
+### ★ 11-dic · Personajes del launcher (lo que pide el JUGADOR, no el equipo)
+
+El launcher no le habla a la puerta interna: le habla al Coordinador con la sesión del jugador (Bearer), y el
+Coordinador le pregunta al juego por la puerta interna con `X-Coordinador-Quien: launcher:<Eñeños ID>` y
+`X-Coordinador-Admin: 0`. El Eñeños ID **siempre** sale de la sesión: lo que mande el cliente se ignora. Listas
+cerradas en `gestion.py`: `PERSONAJES_LAUNCHER = ("r2beat-moderno", "loveritmo")`, `ARCHIVAR_LAUNCHER = ("loveritmo",)`.
+El pase de test es `<jid>-prueba`; tiene que estar en `R2_PANEL_GESTION` como `contrato1` (si no: 503).
+
+Del lado del juego (puerta interna):
+
+| método y ruta | qué devuelve / hace |
+|---|---|
+| `GET personajes?enenos_id=<n>` | `{"personajes": [{"id", "nick", "sexo": "m"\|"f"\|null, "nivel", "conectado", "ranura"?, "apariencia"?}], "maximo": n}`. Sólo los personajes VIVOS (no los archivados). `ranura` (★ Love Ritmo) = la casilla del launcher, 1..`maximo` |
+| `POST personajes/archivar {"enenos_id", "id"}` | `{"ok": true}`. **404** si ese `id` no es de ese Eñeños ID; **409** `{"error"}` si está conectado, tiene pareja, anillo o Fam. Archivar nunca borra datos: libera la ranura y el nombre (un ADMIN lo restaura con `restaurar`) |
+
+Del lado del Coordinador (lo que llama el launcher; con o sin el prefijo `/cuentas`):
+
+```
+GET  /juego/<jid>/personajes?entorno=live|test                 Authorization: Bearer <sesión>
+→ 200 {"ok": true, "personajes": [{"id", "nick", "sexo", "nivel", "conectado", "ranura"?, "apariencia"?}], "maximo"}
+  401 sin sesión · 404 otro juego · 400 entorno malo · 503 sin fuente · 502 {"error": "no pudimos traer tus personajes"}
+
+POST /juego/loveritmo/personajes/<id>/archivar?entorno=live|test   Authorization: Bearer <sesión>   X-R2: 1
+     (cuerpo: nada o {}; se ignora)
+→ 200 {"ok": true}
+  404 / 409 {"error": "<el texto del juego, tal cual>"}
+  401 sin sesión · 403 sin X-R2, cuenta suspendida o baneada en ese juego · 400 id no numérico o entorno malo
+  404 juego que no archiva · 429 {"error": "Demasiados intentos. Espera unos minutos."} · 503 sin fuente
+  502 {"error": "no pudimos archivar tu personaje"} (el juego no contesta, 400/5xx, o algo que no es {"ok": true})
+```
+
+- `ranura`: entero de 1 a `maximo`, sin repetir. Una ranura mala cierra la respuesta entera (502), como cualquier
+  otro campo malo. Si el juego no la manda (Eñeñosbit), la clave no aparece.
+- **Freno**: el del portero (`_frenado`), por cuenta: 8 pedidos de archivar cada 15 minutos (cuentan todos los que
+  llegan al juego, salgan bien o mal).
+- **Auditoría**: cada archivo que el juego acepta queda en `auditoria` del Coordinador: `quien = launcher:<Eñeños ID>`,
+  `accion = launcher · archivar personaje`, `uid`, `juego` = el pase, `detalle = personaje #<id> · …`.
+- **CSRF**: como todo POST del portero, exige `X-R2: 1` (un formulario de otro sitio no la puede mandar) y el Bearer;
+  la cookie del panel no sirve.
+- El **canje** del pase con `ranura` y `genero` (crear el personaje) lo hace el launcher directo con el juego: no pasa
+  por el Coordinador.
 
 - `id` = el identificador del personaje/cuenta **en ese juego** (número o texto, el que use el juego).
 - `enenos_id` = el Eñeños ID de la cuenta, si el juego lo conoce (si no, `null`). Con él el Coordinador junta a la
@@ -118,8 +162,11 @@ X-Ficha-Interna: <R2_CUENTAS_FICHA_INTERNA>          (también vale Authorizatio
   `capacidades.monedas`, `personajes` para saltar entre ellos y `movimientos` como «Últimos cambios». Aviso a uno,
   «Desconectar» (`echar`) y «Dar o quitar» por moneda. Un `id` de texto sirve (`#/j/eda/live/personas/eda-7f30`).
 - ★ 11-dic · en la ficha, si el juego lo declara: «Cambiar» (nivel, apodo, cuerpo y —sólo ADMIN, escribiendo el apodo
-  actual— «Borrar el personaje») y **Ropa** (el inventario con lo puesto marcado y filtro por parte; quitar; «Dar ropa»
+  actual— «Archivar el personaje (no se pierde nada)») y **Ropa** (el inventario con lo puesto marcado y filtro por parte; quitar; «Dar ropa»
   buscando en el catálogo por parte, con días opcionales; «Elegir qué se pone», una prenda por parte).
+- ★ ranuras · **Personas → Archivados** (sólo ADMIN, si el juego declara `borrar`): al buscar un Eñeños-ID (un número)
+  aparece, debajo de sus personajes, la lista de sus archivados (`GET archivados?enenos_id=`) con «Restaurar» en cada
+  uno (elige la ranura → `POST restaurar {id, ranura}`; si el juego dice que no, su error sale en el formulario).
 - **La red → Permisos**: lo asignable sale de `asignables_de[juego]`, filtrado por lo que el juego declara. Con «moneda» marcada, una casilla de cupo por
   cada moneda que el juego declara (si el juego no contesta, se escriben los ids a mano). Desmarcar deja los cupos en 0
   sin borrar lo ya dado.

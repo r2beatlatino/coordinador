@@ -171,7 +171,9 @@ que el panel muestra sólo si el juego las declara en `capacidades.acciones`:
 - **Tablero**: además de lo de siempre, la lista de **Salas** (como la de R2Beat: gente, dueño, bots en oro con su
   precisión, lugares libres) con «Bots» por sala (`POST bots {sala, cantidad, precision?}`).
 - **Personas → ficha**: «Cambiar el nivel», «Cambiar el apodo», «Cambiar el cuerpo» (si el juego declara `cuerpo`) y,
-  sólo para un ADMIN, «Borrar el personaje» (hay que escribir el apodo actual; el juego hace una copia antes). La
+  sólo para un ADMIN, «Archivar el personaje (no se pierde nada)» (hay que escribir el apodo actual; ★ ranuras: el
+  juego ya no borra, ARCHIVA: libera la ranura y el nombre). En **Personas**, buscando un Eñeños-ID, un ADMIN ve
+  además sus **Archivados** con «Restaurar» (eligiendo la ranura). La
   sección **Ropa**: el inventario con lo puesto marcado, filtro por parte, quitar, «Dar ropa» (catálogo por parte,
   días opcionales) y «Elegir qué se pone». La `nota` del juego («se verá al volver a entrar») sale en el aviso.
 
@@ -184,7 +186,7 @@ que el panel muestra sólo si el juego las declara en `capacidades.acciones`:
 | `item/dar` «Dar ítems» | `POST item/dar` y `POST ropa/poner` | — |
 | `item/quitar` «Quitar ítems» | `POST item/quitar` | — |
 | `bots` «Poner o sacar bots en una sala» | `POST bots` (y `.bots` en el chat del juego, ver abajo) | — |
-| `borrar` (SOLO_ADMIN, no se asigna) | `POST borrar` | — |
+| `borrar` (SOLO_ADMIN, no se asigna) | `POST borrar` (archiva), `GET archivados`, `POST restaurar` | — |
 
 ⚠ `nivel` no gasta el cupo de Experiencia: quien tiene «nivel» puede subir a alguien sin cupo. Asígnelo con eso en mente.
 
