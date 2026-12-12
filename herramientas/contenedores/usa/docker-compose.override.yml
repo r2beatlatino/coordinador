@@ -20,9 +20,11 @@ services:
       nofile: {soft: 65536, hard: 65536}
     environment:
       R2_PANEL_URL: "https://coordinador.xn--eeos-gqab.link"
+      R2_CUENTAS_URL_PUBLICA: "https://auth.xn--eeos-gqab.link"
+      # (R2_VEN_IPS, quién ve las IP en el panel, va en el `.env`: es una cuenta)
       R2_PANEL_SALUD: "gunbound=http://gunbound:8371/salud;gunbound-prueba=http://gunbound-prueba:9371/salud;r2beat-moderno=http://r2beat-moderno:28190/salud;r2beat-moderno-prueba=http://r2beat-moderno-prueba:28190/salud;loveritmo=http://loveritmo:16103/salud;loveritmo-prueba=http://loveritmo-prueba:17103/salud"
       R2_PANEL_CONTENIDO: "r2beat2013=http://r2beat2013:48190/api/interno/contenido;r2beat2013-prueba=http://r2beat2013-prueba:48510/api/interno/contenido"
-      R2_PANEL_GESTION: "r2beat2013=http://r2beat2013:48190/api/interno/panel;r2beat2013-prueba=http://r2beat2013-prueba:48510/api/interno/panel;gunbound=contrato1:http://gunbound:8371/interno/panel;gunbound-prueba=contrato1:http://gunbound-prueba:9371/interno/panel;eda=contrato1:http://eda:25911/interno/panel;eda-prueba=contrato1:http://172.17.0.1:35902/interno/panel;loveritmo=contrato1:http://loveritmo:16104/interno/panel;loveritmo-prueba=contrato1:http://loveritmo-prueba:17104/interno/panel"
+      R2_PANEL_GESTION: "r2beat2013=http://r2beat2013:48190/api/interno/panel;r2beat2013-prueba=http://r2beat2013-prueba:48510/api/interno/panel;gunbound=contrato1:http://gunbound:8371/interno/panel;gunbound-prueba=contrato1:http://gunbound-prueba:9371/interno/panel;eda=contrato1:http://eda:25911/interno/panel;eda-prueba=contrato1:http://172.17.0.1:35902/interno/panel;r2beat-moderno-prueba=contrato1:http://r2beat-moderno-prueba:38191/interno/panel;r2beat-moderno=contrato1:http://r2beat-moderno:28191/interno/panel;loveritmo=contrato1:http://loveritmo:16104/interno/panel;loveritmo-prueba=contrato1:http://loveritmo-prueba:17104/interno/panel"
       R2_PANEL_TORNEOS: "r2beat2013=http://r2beat2013:48190/api/interno/torneos"
 
   # ★ 21-nov EÑEÑOSBIT 2027 (el R2Beat moderno, entrega del 21-nov: /opt/enenos/moderno/servidor_2026-11-21 y
@@ -37,6 +39,9 @@ services:
     environment:
       IP_JUEGO: "185.147.157.33"
       R2_CUENTAS_URL: "http://cuentas:48195"
+      # ★ 23-nov el panel del Coordinador (contrato1: los personajes para el launcher): sólo por la red de la pila, ⛔ no va a «ports:»
+      R2_CUENTAS_FICHA_INTERNA: ${R2_CUENTAS_FICHA_INTERNA}
+      PANEL_PUERTO: "28191"
     ports:
       - "0.0.0.0:28004:28004"
       - "0.0.0.0:28008:28008"
@@ -60,6 +65,9 @@ services:
       PUERTOS: "38004"
       PUERTOS_JUEGO: "38008"
       PUERTO_CUENTAS: "38101"
+      # ★ 23-nov el panel del Coordinador (M16, contrato1): sólo por la red de la pila, ⛔ no va a «ports:»
+      R2_CUENTAS_FICHA_INTERNA: ${R2_CUENTAS_FICHA_INTERNA}
+      PANEL_PUERTO: "38191"
     ports:
       - "0.0.0.0:38004:38004"
       - "0.0.0.0:38008:38008"
@@ -145,6 +153,23 @@ services:
     logging:
       driver: json-file
       options: {max-size: "10m", max-file: "3"}
+
+  r2beat2013:
+    # ★ 05-dic ensayo45 (Eñeños): la temporada de Navidad y la Lucky Star (al 50 %) también en PROD
+    environment:
+      R2_NAVIDAD: "1"
+      R2_LUCKY_STAR: "1"
+      R2_LUCKY_STAR_CHANCE: "50"
+
+  r2beat2013-prueba:
+    # ★ 02-dic: la temporada de Navidad SÓLO en el server de prueba (pistas 86/87 + regalo de los NPC, PR #41)
+    environment:
+      R2_NAVIDAD: "1"
+      R2_LUCKY_STAR: "1"          # ★ 02-dic: la Lucky Star en la pista, SÓLO prueba (PR #42)
+      R2_LUCKY_STAR_CHANCE: "100"  # ★ 02-dic: estrella en TODAS las carreras, para probarla (PR #43). Bajar después
+      R2_ASISTENCIA_PRUEBA: "1"  # ★ 02-dic: cobrar CUALQUIER día del mes en la asistencia, SÓLO prueba (Eñeños)
+      R2_NPC_REALISTA: "1"       # ★ 04-dic: los NPC juegan el minijuego del gorila como en prod, SÓLO prueba (PR #53)
+      R2_NPC_VESTIDOS: "1"      # ★ 06-dic: los NPC con la ropa de un personaje distinto (sólo prueba, PR #72)
 
 volumes:
   moderno_datos:        # ★ 21-nov las cuentas de Eñeñosbit 2027 (cuenta.json): es lo único que hay que mudar

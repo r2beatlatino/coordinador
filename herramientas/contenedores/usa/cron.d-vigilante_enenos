@@ -1,0 +1,2 @@
+# 26-nov-2026 vigilante (repo coordinador: herramientas/contenedores/usa/vigilante.sh). Adentro: directo, sin pasar por afuera.
+* * * * * root /usr/local/bin/vigilante_enenos.sh cuentas_directo=http://127.0.0.1:48195/salud cuentas_por_web=http://127.0.0.1:8088/cuentas/salud api_por_web=http://127.0.0.1:8088/api/circulos

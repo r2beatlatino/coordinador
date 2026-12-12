@@ -1,0 +1,3 @@
+# ★ 23-nov: 2 min DESPUÉS del actualizador de EDA prod (/etc/cron.d/eda, */5) y ESPERANDO el candado (-w): con «*/5» y
+#   «flock -n» perdía siempre contra él y no corrió desde el 22-nov (la dll de develop no llegaba a la lista de prueba).
+2-59/5 * * * * root flock -w 180 /tmp/eda-prod.lock bash /opt/enenos/eda_ensayo.sh >> /opt/enenos/eda_ensayo.log 2>&1

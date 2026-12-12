@@ -104,6 +104,11 @@ services:
       R2_NOMBRE_PUBLICO_PRIVADAS: ${R2_NOMBRE_PUBLICO_PRIVADAS:-}
       R2_NOMBRE_PUBLICO_SIN_COMPROBAR: ${R2_NOMBRE_PUBLICO_SIN_COMPROBAR:-}
       R2_API_PROXIES: ${JUEGO_PROXIES:-127.0.0.1,::1}
+      # ★ 26-nov: el login entra por la puerta; su línea PROXY trae la IP del jugador (el lobby la exige igual al login)
+      R2_PUERTA_IPS: ${JUEGO_PUERTA_IPS:-puerta}
+      # ★ 26-nov: la máquina (HWID) sólo ANOTA hasta revisar la tabla `maquinas` (Eñeños: «B, primero solo anotar»)
+      R2_MAX_CUENTAS_MAQUINA: ${JUEGO_MAX_CUENTAS_MAQUINA:-0}
+      R2_BANEO_MAQUINA: ${JUEGO_BANEO_MAQUINA:-0}
       # Login por pase de Cuenta Eñeños (`pase`). Vacío = usuario + hash directo contra `datos.db` como siempre.
       R2_LOGIN: ${R2_LOGIN:-}
       R2_CUENTAS_CLAVE_PUBLICA: ${R2_CUENTAS_CLAVE_PUBLICA:-}
