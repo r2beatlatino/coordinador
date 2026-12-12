@@ -79,7 +79,7 @@ VISTO_CADA = 300            # ★ 18-nov: «visto por última vez» se GUARDA en
 #   cuando»). Sólo eso: el latido del launcher y la presencia que cuenta el juego. NADA sacado de la historia vieja.
 
 NOMBRE_JUEGO = {"r2beat2013": "R2Beat", "r2beat2013-prueba": "R2BeatTS", "eda": "Espada del Alma", "gunbound": "Gunbound", "r2beatnfun": "R2Beat Fun",
-                "loveritmo": "Love Ritmo"}
+                "loveritmo": "Love Bit"}
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS amistades (

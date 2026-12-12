@@ -83,7 +83,7 @@
     },
     {
       "id": "loveritmo",
-      "nombre": "Love Ritmo",
+      "nombre": "Love Bit",
       "repo": "r2beatlatino/LoveRitmo",
       "estado": "beta",
       "pases": {
@@ -91,7 +91,7 @@
         "test": "loveritmo-prueba"
       },
       "nota": "Juego de ritmo y comunidad (2008). Cliente original firmado con parches en memoria: pantalla libre en cualquier resolución, sin XIGNCODE. Cerrado hasta su fecha (lanzamientos): antes entran admins, moderadores y aprobados.",
-      "corto": "Love Ritmo",
+      "corto": "Love Bit",
       "noticias": "love",
       "panel": {
         "color": "255,105,180",
