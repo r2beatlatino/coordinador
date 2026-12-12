@@ -163,6 +163,42 @@ El antitrampa de cada servidor de juego sólo **detecta, expulsa y avisa** al Co
   desde ahí como cualquier otro baneo.
 - Prueba: `pruebas/probar_antitrampa_coordinador.py`.
 
+### 2.5 · ★ Love Ritmo en la gestión (11-dic-2026)
+
+Love Ritmo (`loveritmo` / `loveritmo-prueba`) usa el contrato común (`documentacion/CONTRATO_PANEL.md`) y sumó rutas
+que el panel muestra sólo si el juego las declara en `capacidades.acciones`:
+
+- **Tablero**: además de lo de siempre, la lista de **Salas** (como la de R2Beat: gente, dueño, bots en oro con su
+  precisión, lugares libres) con «Bots» por sala (`POST bots {sala, cantidad, precision?}`).
+- **Personas → ficha**: «Cambiar el nivel», «Cambiar el apodo», «Cambiar el cuerpo» (si el juego declara `cuerpo`) y,
+  sólo para un ADMIN, «Borrar el personaje» (hay que escribir el apodo actual; el juego hace una copia antes). La
+  sección **Ropa**: el inventario con lo puesto marcado, filtro por parte, quitar, «Dar ropa» (catálogo por parte,
+  días opcionales) y «Elegir qué se pone». La `nota` del juego («se verá al volver a entrar») sale en el aviso.
+
+| permiso | qué abre en Love Ritmo | cupo |
+|---|---|---|
+| (base) | tablero, salas, fichas, catálogo, avisos, desconectar | — |
+| `moneda` «Dar o quitar monedas del juego» | Cash, Cash adicional, Beat, Puntos R, Corazones, Experiencia | **uno por moneda** (`moneda:cash`, `moneda:exp`…) |
+| `nivel` «Cambiar el nivel» | `POST nivel` | — |
+| `apodo` «Cambiar el apodo» | `POST apodo` y `POST cuerpo` | — |
+| `item/dar` «Dar ítems» | `POST item/dar` y `POST ropa/poner` | — |
+| `item/quitar` «Quitar ítems» | `POST item/quitar` | — |
+| `bots` «Poner o sacar bots en una sala» | `POST bots` (y `.bots` en el chat del juego, ver abajo) | — |
+| `borrar` (SOLO_ADMIN, no se asigna) | `POST borrar` | — |
+
+⚠ `nivel` no gasta el cupo de Experiencia: quien tiene «nivel» puede subir a alguien sin cupo. Asígnelo con eso en mente.
+
+**Los comandos de GM dentro del juego** (`.bots`) también se asignan acá: el juego pregunta
+`GET /cuentas/interno/permisos/<uid>?juego=loveritmo` (ver «Permisos de GM dentro del juego» en `CONTRATO_PANEL.md`).
+
+**Configuración** (`herramientas/contenedores/usa/docker-compose.override.yml`): en `cuentas`,
+`R2_PANEL_GESTION` suma `loveritmo=contrato1:http://loveritmo:16104/interno/panel;loveritmo-prueba=contrato1:http://loveritmo-prueba:17104/interno/panel`;
+en `loveritmo` y `loveritmo-prueba`, `LR_PUERTO_PANEL` (16104 / 17104), `R2_CUENTAS_FICHA_INTERNA` (la misma del `.env`,
+como GunBound y EDA) y `R2_CUENTAS_URL=http://cuentas:48195`. La puerta del panel **no se publica** (no va en
+`ports:`): el Coordinador entra por la red de Docker del mismo proyecto. Sin IPs públicas nuevas.
+
+Pruebas: `pruebas/probar_gestion.py` §11-§12 y `pruebas/probar_gestion_panel.js`.
+
 ## 3 · Las rutas (en Cuenta Eñeños; Caddy del dominio del panel les antepone `/coordinador`)
 
 | ruta | qué |
@@ -185,6 +221,7 @@ El antitrampa de cada servidor de juego sólo **detecta, expulsa y avisa** al Co
 | ★ `GET /coordinador/api/baneos` | los baneos vigentes de sus juegos, con `hasta` y `restante_seg` |
 | `POST /coordinador/api/invitacion {id, accion}` | aprobar · rechazar |
 | `POST /coordinador/api/equipo {accion, uid, juegos}` | juegos · agregar · quitar (sólo admin) |
+| ★ `GET /cuentas/interno/permisos/<uid>?juego=<pase>` (interno, sin `/coordinador`, con la ficha) | `{uid, admin, acciones}`: lo que esa cuenta puede en ese juego, para los comandos de GM dentro del juego (§2.5) |
 
 Todo POST pide `X-R2: 1` (lo mira el portero). Todo lo demás reusa las funciones del portero (`admin_accion`,
 `permitido`, `lanzamientos.pendientes / decidir`, `_auditar`…). Sin `R2_CUENTAS_DUENA=1`, todo `/coordinador` da 404.

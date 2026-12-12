@@ -22,7 +22,7 @@ services:
       R2_PANEL_URL: "https://coordinador.xn--eeos-gqab.link"
       R2_PANEL_SALUD: "gunbound=http://gunbound:8371/salud;gunbound-prueba=http://gunbound-prueba:9371/salud;r2beat-moderno=http://r2beat-moderno:28190/salud;r2beat-moderno-prueba=http://r2beat-moderno-prueba:28190/salud;loveritmo=http://loveritmo:16103/salud;loveritmo-prueba=http://loveritmo-prueba:17103/salud"
       R2_PANEL_CONTENIDO: "r2beat2013=http://r2beat2013:48190/api/interno/contenido;r2beat2013-prueba=http://r2beat2013-prueba:48510/api/interno/contenido"
-      R2_PANEL_GESTION: "r2beat2013=http://r2beat2013:48190/api/interno/panel;r2beat2013-prueba=http://r2beat2013-prueba:48510/api/interno/panel;gunbound=contrato1:http://gunbound:8371/interno/panel;gunbound-prueba=contrato1:http://gunbound-prueba:9371/interno/panel;eda=contrato1:http://eda:25911/interno/panel;eda-prueba=contrato1:http://172.17.0.1:35902/interno/panel"
+      R2_PANEL_GESTION: "r2beat2013=http://r2beat2013:48190/api/interno/panel;r2beat2013-prueba=http://r2beat2013-prueba:48510/api/interno/panel;gunbound=contrato1:http://gunbound:8371/interno/panel;gunbound-prueba=contrato1:http://gunbound-prueba:9371/interno/panel;eda=contrato1:http://eda:25911/interno/panel;eda-prueba=contrato1:http://172.17.0.1:35902/interno/panel;loveritmo=contrato1:http://loveritmo:16104/interno/panel;loveritmo-prueba=contrato1:http://loveritmo-prueba:17104/interno/panel"
       R2_PANEL_TORNEOS: "r2beat2013=http://r2beat2013:48190/api/interno/torneos"
 
   # ★ 21-nov EÑEÑOSBIT 2027 (el R2Beat moderno, entrega del 21-nov: /opt/enenos/moderno/servidor_2026-11-21 y
@@ -80,6 +80,13 @@ services:
       nofile: {soft: 65536, hard: 65536}
     environment:
       LR_ENTORNO: "prod"
+      # ★ 11-dic la puerta del panel del Coordinador (/interno/panel, contrato1): sólo la red de Docker, NO va en
+      #   `ports:`. Se abre con el puerto Y la ficha (la misma del .env que usan cuentas, GunBound y EDA).
+      LR_PUERTO_PANEL: "16104"
+      R2_CUENTAS_FICHA_INTERNA: ${R2_CUENTAS_FICHA_INTERNA:-}
+      # ★ 11-dic quién puede usar los comandos de GM (.bots) lo asigna el panel: el juego pregunta por adentro
+      #   GET http://cuentas:48195/cuentas/interno/permisos/<uid>?juego=<pase> (con la misma ficha)
+      R2_CUENTAS_URL: "http://cuentas:48195"
       LR_IP_PUBLICA: "185.147.157.33"
       LR_PUERTO_LOGIN: "16101"
       LR_PUERTO_JUEGO: "16102"
@@ -112,6 +119,13 @@ services:
       nofile: {soft: 65536, hard: 65536}
     environment:
       LR_ENTORNO: "prueba"
+      # ★ 11-dic la puerta del panel del Coordinador (/interno/panel, contrato1): sólo la red de Docker, NO va en
+      #   `ports:`. Se abre con el puerto Y la ficha (la misma del .env que usan cuentas, GunBound y EDA).
+      LR_PUERTO_PANEL: "17104"
+      R2_CUENTAS_FICHA_INTERNA: ${R2_CUENTAS_FICHA_INTERNA:-}
+      # ★ 11-dic quién puede usar los comandos de GM (.bots) lo asigna el panel: el juego pregunta por adentro
+      #   GET http://cuentas:48195/cuentas/interno/permisos/<uid>?juego=<pase> (con la misma ficha)
+      R2_CUENTAS_URL: "http://cuentas:48195"
       LR_IP_PUBLICA: "185.147.157.33"
       LR_PUERTO_LOGIN: "17101"
       LR_PUERTO_JUEGO: "17102"
