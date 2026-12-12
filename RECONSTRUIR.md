@@ -34,6 +34,7 @@ sh herramientas/respaldo/generar_backup.sh        # → /opt/enenos/respaldos/en
 Qué guarda lo dice `herramientas/respaldo/respaldo_vps.json` (un juego nuevo = sus líneas ahí): las bases de cuentas y
 de cada juego (copiadas EN VIVO con la API de SQLite y comprobadas), las llaves que firman los pases y el manifiesto de
 EDA, los `.env`, Caddy con su certificado de origen y las tareas programadas. Los clientes de los juegos NO van.
+`pruebas/probar_respaldo_lista.py` falla si un juego tiene un volumen en los compose y no está en esa lista.
 Si falta algo obligatorio, NO se arma. El VPS sólo tiene la llave pública: puede cifrar, nunca leer.
 Después: bajarlo (`scp`) a dos lugares y borrarlo del VPS.
 
@@ -98,5 +99,5 @@ repos y el archivo, y se anota acá la fecha del último simulacro que salió bi
 | repo padre + catálogo `juegos.json` + guardia | ✅ 19-nov |
 | repo GunBound público | ✅ 19-nov |
 | mudar el código de las cuentas y la casa a este repo | 🟡 19-nov copiado y con pruebas verdes; falta lo de `PENDIENTES.md` 1 y 2 |
-| «Generar backup» | 🟡 1.er respaldo real 20-nov 01:54 UTC, abierto y comprobado por Eñeños (24 cosas sanas); falta el botón y los secretos de la PC |
+| «Generar backup» | 🟡 1.er respaldo real 20-nov 01:54 UTC, abierto y comprobado por Eñeños (24 cosas sanas); 12-dic 17:14 UTC el 2.º, con Eñeñosbit, Love Bit, la base viva de EDA, la llave de las máquinas del 2013 y los compose (52 cosas, 149 MB; falta que Eñeños lo abra); falta el botón |
 | guía completa + simulacro | ⏳ |

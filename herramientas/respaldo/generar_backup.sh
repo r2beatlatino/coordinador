@@ -17,6 +17,6 @@ RW=$(python3 -c "import json,os,sys; c=json.load(open(sys.argv[1]))['cosas']; pr
 MONTAJES=""
 for d in $RW; do MONTAJES="$MONTAJES -v $d:/origen$d"; done
 # shellcheck disable=SC2086
-docker run --rm -v /:/origen:ro $MONTAJES -v "$SALIDA":/salida -v "$LISTA":/lista.json:ro -v "$PARA":/para.txt:ro \
+docker run --rm --cpu-shares 128 -v /:/origen:ro $MONTAJES -v "$SALIDA":/salida -v "$LISTA":/lista.json:ro -v "$PARA":/para.txt:ro \
     enenos-respaldo armar --lista /lista.json --origen /origen --salida /salida --para /para.txt
 ls -la "$SALIDA" | tail -3
