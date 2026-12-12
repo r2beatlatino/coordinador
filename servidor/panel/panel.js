@@ -3510,7 +3510,7 @@ function capacidadesHtml(J) {
 }
 const ACC_C2 = [['nivel', 'star', 'Cambiar el nivel'], ['apodo', 'user', 'Cambiar el apodo'], ['cuerpo', 'user', 'Cambiar el cuerpo'],
   ['bots', 'bot', 'Poner o sacar bots en las salas'], ['item/dar', 'shirt', 'Dar ropa y elegir qué se pone'], ['item/quitar', 'x', 'Quitar ropa'],
-  ['borrar', 'trash', 'Borrar un personaje']];
+  ['borrar', 'box', 'Archivar un personaje y restaurarlo (no se pierde nada)']];
 /* ══════════════ ★ 11-dic · las SALAS de un juego del contrato (Love Ritmo), con «Bots» por sala ══════════════ */
 function precisionTxt(p) {
   const l = (Array.isArray(p) ? p : p == null ? [] : [p]).map(Number).filter(Number.isFinite);
@@ -3648,10 +3648,11 @@ function edPersonas(J) {
     <section class="caja g-buscar">
       <div class="caja-cuerpo" style="padding-top:16px">
         <label class="campo g-busq">${ic('search', 's16')}<span class="sr">Buscar</span><input id="gBusq" value="${esc(G.q)}" placeholder="${esC(J) ? 'Apodo, id del juego o Eñeños-ID…' : G.mios.rol === 'admin' ? 'Apodo, Eñeños-ID o usuario…' : 'Apodo o Eñeños-ID…'}" autocomplete="off" spellcheck="false" autofocus></label>
-        <p class="tenue g-nota">${ic('info', 's14')} Con el Eñeños-ID (el número) aparecen todos los personajes de esa persona juntos.</p>
+        <p class="tenue g-nota">${ic('info', 's14')} Con el Eñeños-ID (el número) aparecen todos los personajes de esa persona juntos${puedeArch(J) ? ', y también los que están archivados' : ''}.</p>
       </div>
     </section>
-    <div id="gRes" aria-live="polite">${resultadosHtml(J)}</div></div>`;
+    <div id="gRes" aria-live="polite">${resultadosHtml(J)}</div>
+    <div id="gArch" aria-live="polite">${archivadosHtml(J)}</div></div>`;
 }
 function gruposPersona(filas) {
   const m = new Map();
@@ -3695,6 +3696,7 @@ function nombresPersonas(eids) {
 async function buscarPersonas(J, q) {
   const G = J.g; G.q = q;
   q = q.trim();
+  cargarArchivados(J, /^\d+$/.test(q) ? q : '');            // ★ 11-dic (ranuras): sus archivados (sólo ADMIN)
   if (!q || (q.length < 2 && !/^\d+$/.test(q))) { G.res = null; const r = $('#gRes'); if (r) r.innerHTML = resultadosHtml(J); return; }
   const n = ++gBusqN; G.buscando = true;
   const r = await api(gRuta(J, (esC(J) ? 'buscar?q=' : 'usuarios?q=') + encodeURIComponent(q)));
@@ -3849,8 +3851,8 @@ function cambiosHtmlC(J, f) {
     capC(J, 'nivel') ? fila(puedeG(J, 'nivel'), 'g-nivel-c', 'star', 'Cambiar el nivel', nv != null ? `<small>Hoy: ${valorTxt(nv)}</small>` : '') : '',
     capC(J, 'apodo') ? fila(puedeG(J, 'apodo'), 'g-apodo-c', 'user', 'Cambiar el apodo', `<small>Hoy: ${esc(f.nick || '—')}</small>`) : '',
     capC(J, 'cuerpo') ? fila(puedeCuerpo(J), 'g-cuerpo-c', 'user', 'Cambiar el cuerpo', cu != null ? `<small>Hoy: ${valorTxt(cu)}</small>` : '') : '',
-    /* borrar es SÓLO ADMIN (no se asigna): a un moderador ni se le muestra */
-    capC(J, 'borrar') && tieneG(J, 'borrar') ? `<li><button type="button" class="g-herr g-herr-peligro" data-accion="g-borrar-c">${ic('trash', 's16')}<span><b>Borrar el personaje</b><small>Sólo ADMIN · la cuenta queda y puede crear otro</small></span>${ic('right', 's14 tenue')}</button></li>` : '',
+    /* borrar es SÓLO ADMIN (no se asigna): a un moderador ni se le muestra. ★ 11-dic (ranuras): el juego ahora ARCHIVA */
+    capC(J, 'borrar') && tieneG(J, 'borrar') ? `<li><button type="button" class="g-herr g-herr-peligro" data-accion="g-borrar-c">${ic('box', 's16')}<span><b>Archivar el personaje (no se pierde nada)</b><small>Sólo ADMIN · libera su ranura y su nombre; se restaura desde «Archivados»</small></span>${ic('right', 's14 tenue')}</button></li>` : '',
   ].filter(Boolean);
   if (!filas.length) return '';
   return `<section class="caja g-o2" aria-labelledby="gTCam"><div class="caja-cab"><h3 id="gTCam">${ic('gift', 's16')}Cambiar</h3>${f.conectado ? '<span class="sub">lo ve al volver a entrar</span>' : ''}</div>
@@ -3942,18 +3944,19 @@ function formCuerpoC(J, f) {
     trasAccion(J, f.uid, r, `Cuerpo de ${esc(f.nick || f.uid)} cambiado`, notaC(r));
   });
 }
-/* borrar: SÓLO ADMIN, y escribiendo el apodo actual (el juego lo vuelve a pedir: `confirmar`) */
+/* borrar: SÓLO ADMIN, y escribiendo el apodo actual (el juego lo vuelve a pedir: `confirmar`).
+   ★ 11-dic (ranuras): del lado del juego ya no borra: ARCHIVA (libera la ranura y el nombre; nada se pierde) */
 function formBorrarC(J, f) {
   if (!puedeG(J, 'borrar')) return;
   const nick = String(f.nick || '');
   const pn = abrirCapa(`<div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="brTit">
-    <div class="modal-cab"><span class="ic">${ic('trash', 's20')}</span><div><h2 id="brTit">¿Borrar a ${esc(nick || f.uid)}?</h2><p>Se borra el personaje con su ropa, monedas y nivel. La cuenta Eñeños queda y puede crear otro. El juego hace una copia de seguridad antes, pero desde el panel <b>no se puede deshacer</b>.</p></div></div>
+    <div class="modal-cab"><span class="ic">${ic('box', 's20')}</span><div><h2 id="brTit">¿Archivar a ${esc(nick || f.uid)}?</h2><p>Sale de la lista de su dueño y libera su ranura y su nombre. <b>No se pierde nada</b>: su ropa, monedas y nivel quedan guardados, y un ADMIN lo restaura desde «Archivados» (en Personas, buscando el Eñeños-ID).</p></div></div>
     <div class="modal-cuerpo" style="display:flex;flex-direction:column;gap:8px">
-      ${f.conectado ? `<p class="g-alerta">${ic('alert', 's14')} Está conectado: el juego no lo borra hasta que salga (desconéctelo primero).</p>` : ''}
+      ${f.conectado ? `<p class="g-alerta">${ic('alert', 's14')} Está conectado: el juego no lo archiva hasta que salga (desconéctelo primero).</p>` : ''}
       <span class="lab">Para confirmar, escriba su apodo: <b>${esc(nick)}</b></span>
       <label class="campo"><span class="sr">Apodo</span><input id="brV" maxlength="40" autocomplete="off" spellcheck="false" autofocus></label>
       <span id="brErr" style="color:var(--red);font-size:12.5px"></span></div>
-    <div class="modal-pie"><button type="button" class="btn" data-accion="cerrar-capa">Cancelar</button><button type="button" class="btn peligro lleno" id="brOk" disabled>Borrar el personaje</button></div></div>`);
+    <div class="modal-pie"><button type="button" class="btn" data-accion="cerrar-capa">Cancelar</button><button type="button" class="btn peligro lleno" id="brOk" disabled>Archivar el personaje</button></div></div>`);
   const v = $('#brV', pn), ok = $('#brOk', pn);
   v.addEventListener('input', () => { ok.disabled = !nick || v.value !== nick; $('#brErr', pn).textContent = ''; });
   ok.addEventListener('click', async () => {
@@ -3962,10 +3965,79 @@ function formBorrarC(J, f) {
     const r = await gPost(J, 'borrar', { id: idC(f), confirmar: v.value });
     if (!r.ok) { ok.disabled = false; $('#brErr', pn).textContent = (r.d && r.d.error) || `Error ${r.status}`; return; }
     cerrarCapa();
-    toast({ t: `${esc(nick)} fue borrado`, sub: `${r.d.copia ? 'El juego hizo una copia de seguridad antes. ' : ''}${notaC(r) ? notaC(r) + ' ' : ''}Quedó en la auditoría.` });
-    delete J.g.fichas[String(f.uid)]; J.g.res = null;
+    toast({ t: `${esc(nick)} fue archivado`, sub: `No se perdió nada: se restaura desde «Archivados». ${notaC(r) ? notaC(r) + ' ' : ''}Quedó en la auditoría.` });
+    delete J.g.fichas[String(f.uid)]; J.g.res = null; J.g.arch = null;
     go(`#/j/${J.jid}/${J.env}/personas`);
   });
+}
+/* ══════════════ ★ 11-dic (ranuras) · los ARCHIVADOS de una persona (Personas, buscando su Eñeños-ID) y «Restaurar».
+   SÓLO ADMIN (la acción «borrar»), y sólo si el juego declara «borrar». Rutas del juego: `GET archivados?enenos_id=`
+   → {filas: [{id, nick, sexo, nivel, archivado, quien, motivo}]} · `POST restaurar {id, ranura}`. ══════════════ */
+const puedeArch = J => esC(J) && puedeG(J, 'borrar');
+const RANURAS_C = 2;                                   // (Love Ritmo: 2 por cuenta; el juego dice que no si está ocupada)
+function archivadosHtml(J) {
+  const A = J.g && J.g.arch;
+  if (!puedeArch(J) || !A) return '';
+  const jn = esc(juegoCat(J.jid).nombre);
+  const cab = `<div class="caja-cab"><h3 id="gTArch">${ic('box', 's16')}Archivados</h3><span class="sub">Eñeños-ID ${esc(A.eid)} · sólo ADMIN</span></div>`;
+  if (A.err) return `<section class="caja" aria-labelledby="gTArch">${cab}<p class="caja-cuerpo tenue g-nada">${A.err}</p></section>`;
+  if (!A.filas) return `<section class="caja" aria-labelledby="gTArch">${cab}<p class="caja-cuerpo tenue g-nada">Cargando los archivados…</p></section>`;
+  if (!A.filas.length) return `<section class="caja" aria-labelledby="gTArch">${cab}<p class="caja-cuerpo tenue g-nada">Esta persona no tiene personajes archivados en ${jn}.</p></section>`;
+  return `<section class="caja" aria-labelledby="gTArch">${cab}
+    <ul class="lista g-arch">${A.filas.map(x => `<li><span class="ip svg chico" style="--c:179,139,255">${ic('box')}</span>
+      <div class="t"><b>${esc(x.nick || `#${x.id}`)}</b><span>${[`id ${esc(x.id)}`, generoTxt(x.sexo) ? esc(generoTxt(x.sexo)) : '', x.nivel != null ? `nivel ${valorTxt(x.nivel)}` : '',
+        x.archivado ? `archivado ${cuandoTxt(x.archivado)}` : '', x.quien ? `por ${esc(x.quien)}` : '', x.motivo ? `«${esc(x.motivo)}»` : ''].filter(Boolean).join(' · ')}</span></div>
+      <button type="button" class="btn chico" data-accion="g-restaurar" data-id="${esc(x.id)}">${ic('history', 's14')}Restaurar</button></li>`).join('')}</ul></section>`;
+}
+function pintarArch(J) { const c = $('#gArch'); if (c) c.innerHTML = archivadosHtml(J); }
+async function cargarArchivados(J, eid) {
+  const G = J.g;
+  if (!puedeArch(J) || !/^\d{1,12}$/.test(String(eid || ''))) { if (G.arch) { G.arch = null; pintarArch(J); } return; }
+  const k = String(eid);
+  G.arch = { eid: k, filas: null, err: null };
+  pintarArch(J);
+  const r = await api(gRuta(J, 'archivados?enenos_id=' + encodeURIComponent(k)));
+  if (S.jc !== J || !G.arch || G.arch.eid !== k) return;
+  const filas = r.ok && r.d && Array.isArray(r.d.filas) ? r.d.filas.filter(x => x && x.id != null) : null;
+  G.arch.filas = filas;
+  G.arch.err = filas ? null : r.ok ? `${esc(juegoCat(J.jid).nombre)} no mandó la lista.` : errTxt(r);
+  pintarArch(J);
+}
+function formRestaurarC(J, id) {
+  const A = J.g.arch;
+  const x = A && (A.filas || []).find(y => String(y.id) === String(id));
+  if (!puedeArch(J) || !x) return;
+  let ranura = 0;
+  const nick = esc(x.nick || `#${x.id}`);
+  const pn = abrirCapa(`<div class="modal" role="dialog" aria-modal="true" aria-labelledby="rsTit">
+    <div class="modal-cab"><span class="ic" style="background:rgba(81,216,229,.12);color:var(--cyan)">${ic('history', 's20')}</span><div><h2 id="rsTit">Restaurar a ${nick}</h2><p>Vuelve a la lista de su dueño (Eñeños-ID ${esc(A.eid)}) con todo lo que tenía. Elija en qué ranura: tiene que estar libre, y su nombre no lo tiene que estar usando otro.</p></div></div>
+    <div class="modal-cuerpo" style="display:flex;flex-direction:column;gap:10px">
+      <div class="chips" role="group" aria-label="Ranura">${Array.from({ length: RANURAS_C }, (_, i) => `<button type="button" class="chipb" data-rr="${i + 1}" aria-pressed="false">Ranura ${i + 1}</button>`).join('')}</div>
+      <span id="rsErr" style="color:var(--red);font-size:12.5px"></span></div>
+    <div class="modal-pie"><button type="button" class="btn" data-accion="cerrar-capa">Cancelar</button><button type="button" class="btn prim" id="rsOk" disabled>Restaurar</button></div></div>`);
+  const ok = $('#rsOk', pn), err = t => { $('#rsErr', pn).textContent = t || ''; };
+  $$('[data-rr]', pn).forEach(b => b.addEventListener('click', () => {
+    ranura = Number(b.dataset.rr); ok.disabled = false; err('');
+    $$('[data-rr]', pn).forEach(o => o.setAttribute('aria-pressed', o === b));
+  }));
+  ok.addEventListener('click', async () => {
+    if (!ranura) return err('Elija la ranura.');
+    ok.disabled = true;
+    const r = await restaurarC(J, x.id, ranura);
+    if (!r.ok) { ok.disabled = false; return err((r.d && r.d.error) || `Error ${r.status}`); }
+    cerrarCapa();
+  });
+}
+async function restaurarC(J, id, ranura) {
+  if (!puedeArch(J)) return { ok: false, status: 403, d: { error: 'Sólo un ADMIN.' } };
+  const r = await gPost(J, 'restaurar', { id, ranura });
+  if (!r.ok) return r;
+  const A = J.g.arch, x = A && (A.filas || []).find(y => String(y.id) === String(id));
+  toast({ t: `${esc((x && x.nick) || `#${id}`)} fue restaurado`, sub: `En la ranura ${Number(ranura)}. ${notaC(r) ? notaC(r) + ' ' : ''}Quedó en la auditoría.` });
+  J.g.res = null;
+  if (A) cargarArchivados(J, A.eid);
+  if (J.g.q) buscarPersonas(J, J.g.q);
+  return r;
 }
 function formRopaDar(J, f) {
   if (!puedeG(J, 'item/dar')) return;
@@ -4798,6 +4870,7 @@ function accionG(a) {
     case 'g-estado': J.g.estado = a.dataset.k; $$('[data-accion="g-estado"]').forEach(b => b.setAttribute('aria-pressed', b === a)); { const l = $('#gCon'); if (l) l.innerHTML = filasConectados(J); } break;
     case 'g-aviso': formAviso(J, a.dataset.a, a.dataset.id, a.dataset.nom || ''); break;
     case 'g-bots': formBots(J, a.dataset.sala); break;                // ★ 11-dic: los bots de una sala (Love Ritmo)
+    case 'g-restaurar': formRestaurarC(J, a.dataset.id); break;      // ★ 11-dic (ranuras): restaurar un archivado (ADMIN)
     case 'g-ropa-parte': J.g.ropaParte = a.dataset.k || ''; repintarFicha(J, `[data-accion="g-ropa-parte"][data-k="${CSS.escape(J.g.ropaParte)}"]`); break;
     case 'g-dar-todos': formItemTodos(J); break;                      // ★ 04-dic: «Dar un ítem» a todos (sólo ADMIN)
     case 'g-lugar': { J.g.filtro = J.g.filtro === a.dataset.k ? '' : a.dataset.k; const i = $('#gFiltro'); if (i) i.value = J.g.filtro;
