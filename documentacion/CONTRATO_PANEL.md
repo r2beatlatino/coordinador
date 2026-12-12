@@ -36,6 +36,31 @@
 | `POST echar {id, motivo?}` | desconecta. `{"ok": true}` (404 si no está conectado) | echar |
 | `POST moneda {id, moneda, cantidad}` | suma (o resta si es negativa) una moneda del juego. `{"ok": true, "antes", "despues"}`. Nunca deja negativo | moneda |
 
+### ★ 11-dic · Las rutas que sumó Love Ritmo (cualquier juego puede tenerlas)
+
+Un juego que no las tiene contesta 404 y el panel no las muestra: el panel usa SÓLO lo que el juego declara en
+`capacidades.acciones` (GunBound y EDA se ven igual que antes). El Coordinador **rearma** cada cuerpo (sólo viajan
+estos campos, con su tipo; un cuerpo malo: 400 sin viajar). Cualquier respuesta que cambia algo puede traer
+`"nota"` (por ejemplo «se verá al volver a entrar»): el panel la muestra.
+
+| método y ruta | qué devuelve / hace | acción que pide en el Coordinador | se ve en el panel si el juego declara |
+|---|---|---|---|
+| `GET salas` | `{"filas": [{"sala", "nombre", "modo", "jugadores", "espectadores", "bots", "libres", "en_partida", "con_clave", "dueno", "precision": [..]}]}` | ver | `salas` o `bots` |
+| `GET catalogo?q=&parte=&id=` | `{"filas": [{"item_sn", "nombre", "parte", "genero", "cuerpo"}]}`. `parte`: `Head`, `Face`, `Tunic`, `Pants`, `Shoes`, `Fullset`, `Accesorio`; `id` = el personaje (para filtrar lo que le sirve) | ver | `item/dar` |
+| `POST nivel {id, nivel}` | `{"ok", "antes": {"nivel", "exp"}, "despues": {"nivel", "exp"}, "en_vivo", "nota"?}` | nivel | `nivel` |
+| `POST apodo {id, apodo}` | `{"ok", "antes", "despues", "en_vivo", "nota"?}` (409 si ya lo usa otro) | apodo | `apodo` |
+| `POST cuerpo {id, forma}` | cambia el cuerpo (`forma`: número o texto corto) | apodo | `cuerpo` |
+| `POST borrar {id, confirmar}` | borra el personaje (la cuenta queda). `confirmar` = el apodo actual. `{"ok", "copia": true}` | **borrar (sólo ADMIN)** | `borrar` |
+| `POST bots {sala, cantidad, precision?}` | deja la sala con `cantidad` bots; `precision` 0-100 para todos. `{"ok", "sala", "antes", "bots", "precision": [..]}` | bots | `bots` |
+| `POST item/dar {id, item_sn, dias?}` | le da una prenda (sin `dias` = permanente). `{"ok", "uid", "en_vivo", "nota"?}` | item/dar | `item/dar` |
+| `POST item/quitar {id, uid}` | le quita una prenda (`uid` = la del inventario). `{"ok", "en_vivo", "nota"?}` | item/quitar | `item/quitar` |
+| `POST ropa/poner {id, uids: [...]}` | lo viste con esas prendas de su inventario (hasta 32; `[]` = nada) | item/dar | `ropa/poner`, `ropa` o `item/dar` |
+
+- `ficha/<id>` puede traer `"inventario": [{"uid", "item_sn", "nombre", "parte", "puesto", "vence"?}]` (la sección
+  **Ropa**) y `"apariencia": {"cuerpo", …}`.
+- Los rangos finos (nivel 1-99, 0-5 bots, el largo del apodo) los controla el juego y contesta su error; el
+  Coordinador sólo exige el tipo (nivel ≥ 1, bots 0-99, precisión 0-100, días 1-3650).
+
 - `id` = el identificador del personaje/cuenta **en ese juego** (número o texto, el que use el juego).
 - `enenos_id` = el Eñeños ID de la cuenta, si el juego lo conoce (si no, `null`). Con él el Coordinador junta a la
   persona con sus personajes en todos los juegos.
@@ -50,6 +75,35 @@
 
 - `R2_PANEL_GESTION` = «`pase=contrato1:http://…/interno/panel`;…» (sin `contrato1:` = el panel viejo de R2Beat).
 - `gestion.py` tiene la lista cerrada de cada tipo, y los cupos por moneda (`moneda:<id>`) para los moderadores.
+- Lo asignable en un juego del contrato (`ASIGNABLES_DE["contrato1"]`): `moneda` (con cupo por moneda), `nivel`,
+  `apodo`, `item/dar`, `item/quitar` y `bots`. En «La red → Permisos» se ven sólo los que el juego declara (GunBound y
+  EDA: «moneda»). `borrar` es de `SOLO_ADMIN`: no se asigna. `nivel`, `apodo`, `bots` y la ropa no gastan cupo.
+
+## Permisos de GM dentro del juego
+
+Eñeños: quién puede usar los comandos de GM **dentro** del juego (por ejemplo `.bots` en el chat de Love Ritmo) NO va
+en una lista fija del juego: se **asigna** en el panel como cualquier permiso («gestionar X juego y dar X permiso»).
+El server del juego le pregunta al Coordinador, por la red de adentro:
+
+```
+GET http://cuentas:48195/cuentas/interno/permisos/<uid>?juego=<id del juego o su pase>
+X-Ficha-Interna: <R2_CUENTAS_FICHA_INTERNA>          (también vale Authorization: Bearer <ficha>)
+→ 200 {"uid": 10000231, "admin": false, "acciones": ["ver", "aviso", "echar", "mute", "bots"]}
+```
+
+- `uid` = el Eñeños ID de la persona (el `sub` del pase). `juego` = `loveritmo` o `loveritmo-prueba` (cualquiera de
+  los pases del catálogo, o el id). **PROD y PRUEBA comparten la fila**: los permisos se guardan en `permisos_juego`
+  por el id del catálogo (`loveritmo`), así que `loveritmo-prueba` se resuelve a esa misma fila
+  (`coordinador.juego_de_pase`). Lo asignado vale en los dos servidores.
+- `acciones` sigue la misma lógica de `gestion.py`: un **ADMIN**, todo lo del tipo de ese juego (BASE + lo asignable +
+  lo de sólo ADMIN; en Love Ritmo también `borrar`) y `"admin": true`; un **moderador con ese juego asignado**, BASE +
+  lo que un ADMIN le marcó en ese juego; **cualquier otra cuenta** (común, moderador de otro juego o de formato
+  viejo), `[]`. Sin cupos ni nada privado.
+- Sin la variable en el Coordinador, sin ficha o con otra ficha: **404** (como si no existiera). `juego` que no está
+  en el catálogo: 404. `uid` que no es un número: 400.
+- El juego decide con eso: `.bots` exige `"bots"` en `acciones`. Conviene guardar la respuesta unos segundos (no
+  preguntar en cada línea del chat) y, si el Coordinador no contesta, **negar**.
+- Código: `gestion.permisos_internos` (ruta en `portero.py`). Pruebas: `pruebas/probar_gestion.py` §12.
 
 ## En el panel (lo que ve el equipo)
 
@@ -58,10 +112,15 @@
   el tablero lo dice en «Lo que se puede hacer aquí» («Este juego todavía no»).
 - **Tablero**: `salud` + `conectados` (se actualiza solo cada 15 s). «Dónde están» agrupa por `donde` y filtra al tocarlo.
   `detalle` se muestra tal cual como pares nombre/valor. «Aviso a todos» si hay `aviso`.
+- **Salas** (★ 11-dic, si el juego declara `salas` o `bots`): en el tablero, cada sala con su gente, sus bots (en oro,
+  con la precisión) y el botón «Bots» (cantidad 0-5 y precisión opcional), apagado si la sala está en partida.
 - **Personas**: `buscar` agrupado por Eñeños ID; la ficha muestra `campos` como pares, `monedas` con los nombres de
   `capacidades.monedas`, `personajes` para saltar entre ellos y `movimientos` como «Últimos cambios». Aviso a uno,
   «Desconectar» (`echar`) y «Dar o quitar» por moneda. Un `id` de texto sirve (`#/j/eda/live/personas/eda-7f30`).
-- **La red → Permisos**: lo asignable sale de `asignables_de[juego]`. Con «moneda» marcada, una casilla de cupo por
+- ★ 11-dic · en la ficha, si el juego lo declara: «Cambiar» (nivel, apodo, cuerpo y —sólo ADMIN, escribiendo el apodo
+  actual— «Borrar el personaje») y **Ropa** (el inventario con lo puesto marcado y filtro por parte; quitar; «Dar ropa»
+  buscando en el catálogo por parte, con días opcionales; «Elegir qué se pone», una prenda por parte).
+- **La red → Permisos**: lo asignable sale de `asignables_de[juego]`, filtrado por lo que el juego declara. Con «moneda» marcada, una casilla de cupo por
   cada moneda que el juego declara (si el juego no contesta, se escriben los ids a mano). Desmarcar deja los cupos en 0
   sin borrar lo ya dado.
 - El moderador ve lo que le queda de cada moneda («Le queda: Oro 300 · Cash 500»); el formulario no deja pasarse del

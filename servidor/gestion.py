@@ -73,6 +73,10 @@ ASIGNABLES = {
     #   que donaron unos jugadores y tocar la imagen del círculo se asignan. Rutas del juego: `panel_admin.circulo*`.
     "circulos": ("Círculos: quitar la EXP que donaron cuentas tramposas", None),
     "circulo/imagen": ("Círculos: quitar o bloquear la imagen de un círculo", None),
+    # ★ 11-dic (Love Ritmo, contrato1): el nivel del personaje (sin cupo: no suma EXP de a poco, la acomoda al rango
+    #   del nivel) y los bots de una sala (la sala tiene que estar en la sala de espera; el juego lo controla).
+    "nivel": ("Cambiar el nivel", None),
+    "bots": ("Poner o sacar bots en una sala", None),
 }
 # ★ 26-nov: acciones que NO se asignan: sólo un ADMIN (el permiso no existe para un moderador).
 SOLO_ADMIN = {"seguridad/ajustes": "Cambiar los interruptores de seguridad (topes por PC / IP, baneo por PC)",
@@ -86,13 +90,22 @@ SOLO_ADMIN = {"seguridad/ajustes": "Cambiar los interruptores de seguridad (tope
               # ★ 04-dic (Eñeños: «quisiera que fuera un "dar un ítem" global» · «a los jugadores que han estado activos
               #   hasta 1 mes antes»): le da el ítem a TODOS los personajes activos ⇒ sólo ADMIN. El juego lo hace en un
               #   hilo (`regalo_global.py`) y contesta enseguida: el panel mira el avance con GET.
-              "item/dar_todos": "Dar un ítem a todos los jugadores activos (R2Beat 2013)"}
+              "item/dar_todos": "Dar un ítem a todos los jugadores activos (R2Beat 2013)",
+              # ★ 11-dic (Love Ritmo, contrato1): borrar un personaje (la cuenta queda). El juego pide el apodo actual
+              #   como confirmación y hace una copia de seguridad de sus bases antes ⇒ sólo ADMIN
+              "borrar": "Borrar un personaje (el juego hace una copia de seguridad antes)"}
+# lo de SOLO_ADMIN que tiene cada tipo de servidor (para `permisos_internos`: lo que un ADMIN puede en ESE juego)
+SOLO_ADMIN_DE = {"r2beat": ("seguridad/ajustes", "seguridad/permitir", "seguridad/castigos", "seguridad/sancionar",
+                            "item/dar_todos"),
+                 "contrato1": ("borrar",)}
 RED = "_red"                       # la «fila» de los permisos de toda la red (la cuenta Eñeños, no un juego)
 ASIGNABLES_RED = ("clave",)
 # lo que se puede asignar en cada tipo de servidor
 ASIGNABLES_DE = {"r2beat": ("rcoin", "exp", "item/dar", "item/quitar", "apodo", "licencia", "gorila", "chat", "torneos",
                             "seguridad", "cupones", "gm_npc", "horario_bonus", "circulos", "circulo/imagen"),
-                 "contrato1": ("moneda",)}
+                 # ★ 11-dic: lo que se asigna en un juego del contrato. El panel muestra sólo lo que CADA juego declara
+                 #   en `capacidades.acciones` (GunBound y EDA, hoy sólo «moneda»; Love Ritmo, todo esto)
+                 "contrato1": ("moneda", "nivel", "apodo", "item/dar", "item/quitar", "bots")}
 _MONEDA_ID = re.compile(r"^[a-z0-9_]{1,20}$")
 CUPOS = ("rcoin", "exp")
 CUPO_MAX = 100_000_000
@@ -174,6 +187,18 @@ RUTAS_CONTRATO1 = [
     ("POST", r"aviso", "aviso"),
     ("POST", r"echar", "echar"),
     ("POST", r"moneda", "moneda"),
+    # ★ 11-dic: lo que agregó Love Ritmo (su `documentacion/PANEL.md`). Un juego que no lo tiene contesta 404 y el panel
+    #   no lo muestra (sólo usa lo que el juego declara en `capacidades.acciones`). Los cuerpos se rearman (`_cuerpo_c1`).
+    ("GET", r"salas", "ver"),                    # {filas: [{sala, nombre, modo, jugadores, espectadores, bots, …}]}
+    ("GET", r"catalogo", "ver"),                 # ?q=&parte=&id= → {filas: [{item_sn, nombre, parte, genero, cuerpo}]}
+    ("POST", r"nivel", "nivel"),                 # {id, nivel}
+    ("POST", r"apodo", "apodo"),                 # {id, apodo}
+    ("POST", r"cuerpo", "apodo"),                # {id, forma} (si el juego declara «cuerpo»)
+    ("POST", r"borrar", "borrar"),               # {id, confirmar: <apodo actual>} — SOLO_ADMIN
+    ("POST", r"bots", "bots"),                   # {sala, cantidad, precision?}
+    ("POST", r"item/dar", "item/dar"),           # {id, item_sn, dias?}
+    ("POST", r"item/quitar", "item/quitar"),     # {id, uid}
+    ("POST", r"ropa/poner", "item/dar"),         # {id, uids: [...]} — vestirlo con lo que ya tiene
 ]
 _RUTAS_DE = {"r2beat": _RUTAS, "contrato1": [(m, re.compile(r"^" + p + r"$"), a) for m, p, a in RUTAS_CONTRATO1]}
 _SIN_PRIVADOS = frozenset({"ip", "ips", "login", "username", "misma_ip", "comparte_ip", "correo", "email", "geoip"})
@@ -741,6 +766,8 @@ def detalle_auditoria(url, ruta, cuerpo, quien, admin):
             return ("aviso «" + str(cuerpo.get("texto") or cuerpo.get("mensaje") or "")[:90] + "»")[:200]
         if ruta == "echar":
             return f"#{cuerpo.get('id')}" + (f" · motivo «{str(cuerpo.get('motivo'))[:80]}»" if cuerpo.get("motivo") else "")
+        if ruta in ("moneda", "nivel", "apodo", "cuerpo", "borrar", "bots", "item/dar", "item/quitar", "ropa/poner"):
+            return _detalle_c1(url, ruta, cuerpo, quien, admin)          # ★ 11-dic: las del contrato (Love Ritmo)
         return ruta[:120]
     uid, sub = m.group(1), m.group(2)
     cod, f = _http(url, f"usuario/{uid}", None, None, quien, admin)
@@ -846,6 +873,121 @@ def _circulo(ruta, cuerpo):
     return {"quitar": c.get("quitar") is True, "bloquear": bloquear, "motivo": str(c.get("motivo") or "").strip()[:200]}, None
 
 
+# ★ 11-dic · LOVE RITMO (contrato1): los cuerpos de las acciones nuevas, REARMADOS. Sólo viajan los campos que el
+#   contrato dice, con su tipo; los rangos finos (nivel 1-99, 0-5 bots…) los controla el juego y contesta su error.
+_C1_TEXTO = re.compile(r"^[A-Za-z0-9_.-]{1,40}$")
+C1_UIDS_MAX = 32
+
+
+def _ent(v, desde, hasta):
+    """Un entero de verdad (no booleano; un texto de sólo dígitos también sirve) dentro del rango -> int, o None."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, str) and re.fullmatch(r"-?\d{1,12}", v.strip()):
+        v = int(v.strip())
+    return v if isinstance(v, int) and desde <= v <= hasta else None
+
+
+def _id_c1(v):
+    """El id de un personaje (o de una prenda) en el juego: número o texto corto (como `ficha/<id>`). -> valor o None."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, int):
+        return v if 0 <= v < 10 ** 12 else None
+    return v if isinstance(v, str) and _C1_TEXTO.match(v) else None
+
+
+def _cuerpo_c1(ruta, cuerpo):
+    """-> (cuerpo limpio, None) o (None, (código, error)). Para las rutas que no están acá, (cuerpo, None) tal cual."""
+    c = cuerpo if isinstance(cuerpo, dict) else {}
+    if ruta == "bots":
+        sala, cant = _ent(c.get("sala"), 0, 10 ** 9), _ent(c.get("cantidad"), 0, 99)
+        if sala is None:
+            return None, (400, {"error": "Elija la sala."})
+        if cant is None:
+            return None, (400, {"error": "Cantidad de bots: un número desde 0."})
+        out = {"sala": sala, "cantidad": cant}
+        if c.get("precision") not in (None, ""):
+            pr = _ent(c.get("precision"), 0, 100)
+            if pr is None:
+                return None, (400, {"error": "La precisión va de 0 a 100."})
+            out["precision"] = pr
+        return out, None
+    if ruta not in ("nivel", "apodo", "cuerpo", "borrar", "item/dar", "item/quitar", "ropa/poner"):
+        return cuerpo, None
+    pid = _id_c1(c.get("id"))
+    if pid is None:
+        return None, (400, {"error": "Falta el personaje."})
+    if ruta == "nivel":
+        n = _ent(c.get("nivel"), 1, 9999)
+        return ({"id": pid, "nivel": n}, None) if n is not None else (None, (400, {"error": "El nivel tiene que ser un número desde 1."}))
+    if ruta in ("apodo", "borrar"):
+        campo = "apodo" if ruta == "apodo" else "confirmar"
+        t = c.get(campo)
+        if not isinstance(t, str) or not t.strip() or len(t) > 40:
+            return None, (400, {"error": "Escriba el apodo." if ruta == "apodo" else "Escriba el apodo actual para confirmar."})
+        return {"id": pid, campo: t}, None
+    if ruta == "cuerpo":
+        f = c.get("forma")
+        f = _ent(f, 0, 10 ** 6) if isinstance(f, int) or (isinstance(f, str) and f.strip().isdigit()) \
+            else (f if isinstance(f, str) and _C1_TEXTO.match(f) else None)
+        return ({"id": pid, "forma": f}, None) if f is not None else (None, (400, {"error": "Elija el cuerpo."}))
+    if ruta == "item/dar":
+        sn = _ent(c.get("item_sn"), 1, 10 ** 12)
+        if sn is None:
+            return None, (400, {"error": "Elija la prenda."})
+        out = {"id": pid, "item_sn": sn}
+        if c.get("dias") not in (None, "", 0, "0"):
+            d = _ent(c.get("dias"), 1, 3650)
+            if d is None:
+                return None, (400, {"error": "Los días van de 1 a 3650 (o vacío: permanente)."})
+            out["dias"] = d
+        return out, None
+    if ruta == "item/quitar":
+        u = _id_c1(c.get("uid"))
+        return ({"id": pid, "uid": u}, None) if u is not None else (None, (400, {"error": "Elija la prenda."}))
+    uids = c.get("uids")                                     # ropa/poner
+    if not isinstance(uids, list) or len(uids) > C1_UIDS_MAX or any(_id_c1(u) is None for u in uids):
+        return None, (400, {"error": "Elija qué ponerle."})
+    return {"id": pid, "uids": list(dict.fromkeys(uids))}, None
+
+
+def _detalle_c1(url, ruta, c, quien, admin):
+    """La línea de la auditoría de las acciones del contrato («Apodo» #7 · nivel → 30). El apodo se le pregunta al juego."""
+    if ruta == "bots":
+        return (f"sala {c.get('sala')} · {c.get('cantidad')} bot(s)"
+                + (f" · precisión {c.get('precision')}" if c.get("precision") is not None else ""))
+    pid = c.get("id")
+    nick = str(c.get("confirmar") or "") if ruta == "borrar" else ""
+    if not nick and _id_c1(pid) is not None:
+        cod, f = _http(url, f"ficha/{pid}", None, None, quien, admin)
+        nick = str((f or {}).get("nick") or "") if cod == 200 and isinstance(f, dict) else ""
+    a_quien = f"«{nick[:24]}» #{pid}" if nick else f"personaje #{pid}"
+    if ruta == "moneda":
+        try:
+            n = int(c.get("cantidad"))
+            que = f"{'+' if n >= 0 else '−'}{abs(n):,} {c.get('moneda')}".replace(",", ".")
+        except (TypeError, ValueError):
+            que = f"moneda {c.get('moneda')}"
+    elif ruta == "nivel":
+        que = f"nivel → {c.get('nivel')}"
+    elif ruta == "apodo":
+        que = f"apodo → «{str(c.get('apodo') or '')[:24]}»"
+    elif ruta == "cuerpo":
+        que = f"cuerpo → {c.get('forma')}"
+    elif ruta == "borrar":
+        que = "borró el personaje (la cuenta queda)"
+    elif ruta == "item/dar":
+        que = f"prenda #{c.get('item_sn')} · " + (f"{c.get('dias')} días" if c.get("dias") else "permanente")
+    elif ruta == "item/quitar":
+        que = f"le quitó la prenda {c.get('uid')}"
+    elif ruta == "ropa/poner":
+        que = f"lo vistió ({len(c.get('uids') or [])} prenda(s))"
+    else:
+        que = ruta
+    return f"{a_quien} · {que}"[:200]
+
+
 def logo_circulo(CO, P, viewer, jid, entorno, cid):
     """★ 11-dic: la imagen de un círculo, para la ficha del panel. La página del panel sólo carga imágenes propias
     (`img-src 'self'`): el Coordinador la trae de la API del juego —la MISMA máquina que su panel interno,
@@ -931,6 +1073,12 @@ def pedir(CO, P, viewer, jid, entorno, metodo, ruta, query=None, cuerpo=None):
         cuerpo, mal = _gm_npc(ruta, cuerpo)
         if mal:
             return mal
+    if tipo == "contrato1" and metodo == "POST":                # ★ 11-dic: las acciones nuevas, rearmadas (`_cuerpo_c1`)
+        cuerpo, mal = _cuerpo_c1(ruta, cuerpo)
+        if mal:
+            if k and n:
+                _devolver(P, viewer, jid, k, n)
+            return mal
     cod, d = _http(url, ruta, q, cuerpo if metodo == "POST" else None, quien, admin)
     if k and n and cod != 200:
         _devolver(P, viewer, jid, k, n)
@@ -952,7 +1100,7 @@ def pedir(CO, P, viewer, jid, entorno, metodo, ruta, query=None, cuerpo=None):
                     c.pop("_codigo", None)                         # ⛔ el código de verdad nunca sale de acá
     if accion.startswith("seguridad") and cod == 200 and isinstance(d, dict):
         d = _seguridad_cuentas(P, pase, ruta, d, quien)
-    if ruta == "catalogo" and cod == 200 and isinstance(d, dict):     # ★ 27-nov: cuáles son collab (para Cupones)
+    if tipo == "r2beat" and ruta == "catalogo" and cod == 200 and isinstance(d, dict):   # ★ 27-nov: cuáles son collab
         for f in d.get("filas") or []:
             if isinstance(f, dict):
                 f["colab"] = es_colab(f)
@@ -963,6 +1111,34 @@ def pedir(CO, P, viewer, jid, entorno, metodo, ruta, query=None, cuerpo=None):
     if metodo == "POST" and k:
         d = dict(d, cupos=permisos(P, viewer, jid)["cupos"])
     return cod, d
+
+
+# ── ★ 11-dic · los permisos de GM DENTRO del juego ─────────────────────────────────────────────────
+# Eñeños: quién puede usar los comandos de GM en el juego (`.bots` en el chat de Love Ritmo) NO va en una lista fija
+# del juego: se ASIGNA en el panel, como cualquier permiso. El server del juego pregunta acá, por la red de adentro:
+#   GET /cuentas/interno/permisos/<uid>?juego=<pase>   (X-Ficha-Interna = R2_CUENTAS_FICHA_INTERNA)
+# `juego` puede ser el id del catálogo o cualquiera de sus pases: `loveritmo-prueba` es la MISMA fila de
+# `permisos_juego` que `loveritmo` (los permisos se dan por juego, valen en PROD y en TEST).
+def permisos_internos(CO, P, uid, juego, ficha_dada):
+    """-> (código, {"uid", "admin", "acciones"}). Sin cupos ni nada privado. Sin ficha (o con otra): 404."""
+    if P._verificar_ficha_interna(ficha_dada) is not None:
+        return 404, {"error": "no existe"}
+    u = _ent(uid, 1, 10 ** 12)
+    if u is None:
+        return 400, {"error": "Cuenta inválida."}
+    jid = CO.juego_de_pase(P, str(juego or "").strip()) if str(juego or "").strip() else None
+    if not jid:
+        return 404, {"error": "Ese juego no existe."}
+    tipo = tipo_de(CO, P, jid)
+    rol = P.rol_de(u)
+    if rol == "admin":
+        lista = (list(BASE) + list(ASIGNABLES_DE[tipo]) + list(SOLO_ADMIN_DE.get(tipo, ()))) if tipo in ASIGNABLES_DE \
+            else permisos(P, u, jid)["acciones"]
+        return 200, {"uid": u, "admin": True, "acciones": list(dict.fromkeys(lista))}
+    acc = permisos(P, u, jid)["acciones"] if rol == "moderador" else []
+    if acc and tipo in ASIGNABLES_DE:
+        acc = [a for a in acc if a in BASE or a in ASIGNABLES_DE[tipo]]
+    return 200, {"uid": u, "admin": False, "acciones": acc}
 
 
 # ── el ADMIN reparte permisos y cupos ─────────────────────────────────────────────────────────────

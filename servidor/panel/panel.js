@@ -2279,6 +2279,13 @@ const ASIG_TIP = 'Lo asigna un ADMIN';
 const esC = J => !!(J && (J.c || (J.g && J.g.mios && J.g.mios.tipo === 'contrato1')));
 const capC = (J, a) => !!(J && J.g && J.g.cap && (J.g.cap.acciones || []).includes(a));
 const puedeG = (J, a) => !!(J && J.g && J.g.mios && (J.g.mios.acciones || []).includes(a) && (!esC(J) || capC(J, a)));
+/* ★ 11-dic (Love Ritmo): el permiso de la cuenta solo, y lo que el juego declara con OTRO nombre que la acción del
+   Coordinador: «cuerpo» se hace con el permiso «apodo»; vestir (`ropa/poner`) con «item/dar» */
+const tieneG = (J, a) => !!(J && J.g && J.g.mios && (J.g.mios.acciones || []).includes(a));
+const capAlguna = (J, ...as) => as.some(a => capC(J, a));
+const sabePoner = J => capAlguna(J, 'ropa/poner', 'ropa', 'item/dar');
+const puedeCuerpo = J => capC(J, 'cuerpo') && tieneG(J, 'apodo');
+const puedePoner = J => sabePoner(J) && tieneG(J, 'item/dar');
 const gRuta = (J, r) => `gestion/${encodeURIComponent(J.jid)}/${J.env}/${r}`;
 const ID_C = /^[A-Za-z0-9_.-]{1,40}$/;
 const selOk = (J, s) => (esC(J) ? ID_C : /^\d+$/).test(String(s || ''));
@@ -3405,11 +3412,14 @@ function pintarTablero(J) {
 async function cargarTableroC(J) {
   const G = J.g;
   G.cargando = true;
-  const [s, c, cp] = await Promise.all([api(gRuta(J, 'salud')), api(gRuta(J, 'conectados')), G.cap ? null : api(gRuta(J, 'capacidades'))]);
+  /* ★ 11-dic: las salas, si el juego las tiene (lo dice con «salas» o «bots» en `capacidades`) */
+  const [s, c, cp, sa] = await Promise.all([api(gRuta(J, 'salud')), api(gRuta(J, 'conectados')), G.cap ? null : api(gRuta(J, 'capacidades')),
+    capAlguna(J, 'salas', 'bots') ? api(gRuta(J, 'salas')) : null]);
   G.cargando = false;
   if (S.jc !== J) return;
   G.salud = s.ok ? s.d : null; G.saludErr = s.ok ? null : errTxt(s);
   G.con = c.ok ? c.d : null;
+  G.salasC = sa ? (sa.ok ? sa.d : { error: errTxt(sa) }) : null;
   if (cp && cp.ok) { G.cap = cp.d; S.capJuego[`${J.jid}/${J.env}`] = cp.d; }
   G.t = Date.now();
   if (J.tab === 'resumen' && !capas.innerHTML) pintarTablero(J);
@@ -3448,6 +3458,7 @@ function cuerpoTableroC(J) {
         <ul class="lista g-con g-con-c" id="gCon">${filasConectadosC(J)}</ul>
       </section>
       <div class="g-col-der">
+        ${salasHtmlC(J)}
         <section class="caja" aria-labelledby="gTLug">
           <div class="caja-cab"><h3 id="gTLug">${ic('door', 's16')}Dónde están</h3><span class="sub">${top.length ? 'toque uno para filtrar' : ''}</span></div>
           ${top.length ? `<ul class="g-lugares">${top.slice(0, 8).map(([k, n]) => `<li><button type="button" data-accion="g-lugar" data-k="${esc(k)}" aria-pressed="${G.filtro === k}"><span class="g-lug-n">${esc(k)}</span><span class="g-lug-b" aria-hidden="true"><i style="width:${Math.max(4, (100 * n) / top[0][1]).toFixed(1)}%"></i></span><b>${n}</b></button></li>`).join('')}</ul>${top.length > 8 ? `<p class="caja-cuerpo tenue g-nota">y ${top.length - 8} lugares más.</p>` : ''}`
@@ -3486,8 +3497,82 @@ function capacidadesHtml(J) {
     const estado = !sabe ? `<span class="chip">Este juego todavía no</span>` : mio ? `<span class="chip verde">${ic('check', 's14')}Usted puede</span>` : `<span class="chip" title="${ASIG_TIP}">${ic('lock', 's14')}${ASIG_TIP}</span>`;
     return `<li class="${sabe ? '' : 'g-cap-no'}">${ic(icono, 's16')}<span class="t"><b>${txt}</b>${extra}</span>${estado}</li>`;
   };
+  /* ★ 11-dic: lo nuevo (Love Ritmo) aparece sólo si el juego lo declara: GunBound y EDA se ven igual que antes */
+  const fila2 = ([a, icono, txt]) => {
+    const mio = a === 'cuerpo' ? puedeCuerpo(J) : tieneG(J, a);
+    const estado = mio ? `<span class="chip verde">${ic('check', 's14')}Usted puede</span>`
+      : a === 'borrar' ? `<span class="chip">${ic('lock', 's14')}Sólo un ADMIN</span>` : `<span class="chip" title="${ASIG_TIP}">${ic('lock', 's14')}${ASIG_TIP}</span>`;
+    return `<li>${ic(icono, 's16')}<span class="t"><b>${txt}</b></span>${estado}</li>`;
+  };
+  const extras = ACC_C2.filter(([a]) => capC(J, a));
   return `<section class="caja" aria-labelledby="gTCap"><div class="caja-cab"><h3 id="gTCap">${ic('shieldok', 's16')}Lo que se puede hacer aquí</h3><span class="sub">lo dice el juego</span></div>
-    <ul class="g-capac">${ACC_C.map(fila).join('')}</ul></section>`;
+    <ul class="g-capac">${ACC_C.map(fila).join('')}${extras.map(fila2).join('')}</ul></section>`;
+}
+const ACC_C2 = [['nivel', 'star', 'Cambiar el nivel'], ['apodo', 'user', 'Cambiar el apodo'], ['cuerpo', 'user', 'Cambiar el cuerpo'],
+  ['bots', 'bot', 'Poner o sacar bots en las salas'], ['item/dar', 'shirt', 'Dar ropa y elegir qué se pone'], ['item/quitar', 'x', 'Quitar ropa'],
+  ['borrar', 'trash', 'Borrar un personaje']];
+/* ══════════════ ★ 11-dic · las SALAS de un juego del contrato (Love Ritmo), con «Bots» por sala ══════════════ */
+function precisionTxt(p) {
+  const l = (Array.isArray(p) ? p : p == null ? [] : [p]).map(Number).filter(Number.isFinite);
+  if (!l.length) return '';
+  const a = Math.min(...l), b = Math.max(...l);
+  return a === b ? `precisión ${a}` : `precisión ${a} a ${b}`;
+}
+function salasHtmlC(J) {
+  const X = J.g.salasC;
+  if (!X) return '';
+  const fs = X.filas || [], enP = fs.filter(x => x.en_partida).length;
+  return `<section class="caja" aria-labelledby="gTSal"><div class="caja-cab"><h3 id="gTSal">${ic('door', 's16')}Salas</h3><span class="sub">${fs.length ? `${fs.length} ${fs.length === 1 ? 'abierta' : 'abiertas'} · ${enP} en partida` : ''}</span></div>
+    <div class="caja-cuerpo">${X.error ? `<p class="tenue g-nada">${X.error}</p>` : fs.length ? `<div class="g-salas">${fs.map(x => salaHtmlC(J, x)).join('')}</div>` : '<p class="tenue g-nada">No hay salas abiertas.</p>'}</div></section>`;
+}
+function salaHtmlC(J, x) {
+  const jug = Number(x.jugadores) || 0, bots = Number(x.bots) || 0, lib = Number(x.libres) || 0, mir = Number(x.espectadores) || 0;
+  const lugares = Math.min(16, jug + bots + lib), pr = precisionTxt(x.precision);
+  return `<article class="sala g-sala">
+    <div class="cab"><b>${x.con_clave ? ic('lock', 's14') : ''}${esc(x.nombre || `Sala ${x.sala}`)}</b><span class="chip ${x.en_partida ? 'verde' : ''}">${x.en_partida ? 'En partida' : 'Esperando'}</span></div>
+    ${lugares ? `<div class="plazas" aria-label="${jug} ${jug === 1 ? 'jugador' : 'jugadores'}, ${bots} ${bots === 1 ? 'bot' : 'bots'} y ${lib} ${lib === 1 ? 'lugar libre' : 'lugares libres'}">${Array.from({ length: lugares }, (_, i) => `<i class="${i < jug ? 'on' : i < jug + bots ? 'bot' : ''}"></i>`).join('')}</div>` : ''}
+    <div class="g-sala-gente">${x.dueno != null && x.dueno !== '' ? `<span>${ic('crown', 's14')}${esc(x.dueno)}</span>` : ''}<span class="tenue">${jug} ${jug === 1 ? 'jugador' : 'jugadores'}</span>${bots ? `<span class="tenue g-sala-bots">${ic('bot', 's14')}${bots} ${bots === 1 ? 'bot' : 'bots'}${pr ? ` · ${pr}` : ''}</span>` : ''}${mir ? `<span class="tenue">+${mir} mirando</span>` : ''}</div>
+    <div class="pie"><span>sala ${esc(x.sala)}${x.modo != null && x.modo !== '' ? ` · modo ${esc(x.modo)}` : ''}${lib ? ` · ${lib} ${lib === 1 ? 'libre' : 'libres'}` : ''}</span>
+      ${capC(J, 'bots') ? gBtn(J, 'bots', { acc: 'g-bots', icono: 'bot', txt: 'Bots', cls: 'btn chico fantasma', datos: `data-sala="${esc(x.sala)}"`, off: x.en_partida ? 'En plena partida: los bots se ponen en la sala de espera' : '' }) : ''}</div>
+  </article>`;
+}
+function formBots(J, sid) {
+  if (!puedeG(J, 'bots')) return;
+  const x = ((J.g.salasC && J.g.salasC.filas) || []).find(y => String(y.sala) === String(sid)); if (!x) return;
+  const MAXB = 5, ahora = Number(x.bots) || 0, tope = Math.min(MAXB, ahora + (Number(x.libres) || 0));
+  const pr = precisionTxt(x.precision), nom = esc(x.nombre || `Sala ${x.sala}`);
+  const pn = abrirCapa(`<div class="modal" role="dialog" aria-modal="true" aria-labelledby="boTit">
+    <div class="modal-cab"><span class="ic" style="background:rgba(81,216,229,.12);color:var(--cyan)">${ic('bot', 's20')}</span><div><h2 id="boTit">Bots en «${nom}»</h2><p>Hoy ${ahora === 1 ? 'tiene 1 bot' : `tiene ${ahora} bots`}${pr ? ` (${pr})` : ''}. La sala queda con los que elija: se agregan o se sacan.</p></div></div>
+    <div class="modal-cuerpo" style="display:flex;flex-direction:column;gap:14px">
+      <div><span class="lab">Cuántos bots</span><div class="chips" role="group" aria-label="Cantidad de bots">${Array.from({ length: MAXB + 1 }, (_, n) => `<button type="button" class="chipb" data-bo="${n}" aria-pressed="${n === ahora}" ${n > tope ? 'disabled title="No hay tantos lugares libres"' : ''}>${n === 0 ? 'Ninguno' : n}</button>`).join('')}</div></div>
+      <div><span class="lab">Precisión (opcional)</span><div class="chips" role="group" aria-label="Precisión">${[70, 80, 90, 100].map(v => `<button type="button" class="chipb" data-bp="${v}" aria-pressed="false">${v}</button>`).join('')}</div>
+        <label class="campo" style="margin-top:8px;max-width:220px"><span class="sr">Precisión</span><input id="boP" type="number" min="0" max="100" step="1" inputmode="numeric" placeholder="sin cambiar"><span class="tenue" style="font-size:13px">de 0 a 100</span></label>
+        <p class="tenue g-nota" style="margin-top:6px">${ic('info', 's14')} La probabilidad de un WOW en cada nota. Vale para todos los bots de la sala.</p></div>
+      <span id="boErr" style="color:var(--red);font-size:12.5px"></span>
+    </div>
+    <div class="modal-pie"><button type="button" class="btn" data-accion="cerrar-capa">Cancelar</button><button type="button" class="btn prim" id="boOk">Dejar ${ahora}</button></div></div>`);
+  let cant = ahora;
+  const p = $('#boP', pn), ok = $('#boOk', pn), err = t => { $('#boErr', pn).textContent = t || ''; };
+  const pinta = () => { ok.textContent = cant === 0 ? 'Sacar los bots' : `Dejar ${cant} ${cant === 1 ? 'bot' : 'bots'}`; };
+  pinta();
+  $$('[data-bo]', pn).forEach(b => b.addEventListener('click', () => { cant = Number(b.dataset.bo); $$('[data-bo]', pn).forEach(y => y.setAttribute('aria-pressed', y === b)); err(''); pinta(); }));
+  $$('[data-bp]', pn).forEach(b => b.addEventListener('click', () => { p.value = b.dataset.bp; $$('[data-bp]', pn).forEach(y => y.setAttribute('aria-pressed', y === b)); err(''); }));
+  p.addEventListener('input', () => { $$('[data-bp]', pn).forEach(y => y.setAttribute('aria-pressed', y.dataset.bp === p.value)); err(''); });
+  ok.addEventListener('click', async () => {
+    const cuerpo = { sala: x.sala, cantidad: cant };
+    if (p.value !== '') {
+      const v = Number(p.value);
+      if (!Number.isInteger(v) || v < 0 || v > 100) { p.focus(); return err('La precisión va de 0 a 100 (o vacía: sin cambiar).'); }
+      cuerpo.precision = v;
+    }
+    ok.disabled = true;
+    const r = await gPost(J, 'bots', cuerpo);
+    if (!r.ok) { ok.disabled = false; return err((r.d && r.d.error) || `Error ${r.status}`); }
+    cerrarCapa();
+    const n = Number(r.d.bots != null ? r.d.bots : cant), prn = precisionTxt(r.d.precision);
+    toast({ t: `«${nom}»: ${n === 0 ? 'sin bots' : `${n} ${n === 1 ? 'bot' : 'bots'}`}`, sub: (prn ? cap(prn) + '. ' : '') + (r.d.nota ? esc(r.d.nota) + ' ' : '') + 'Quedó en la auditoría.' });
+    cargarTablero(J);
+  });
 }
 /* el tablero se refresca solo cada 15 s mientras se ve (no con la pestaña escondida ni con un diálogo abierto) */
 setInterval(() => {
@@ -3736,8 +3821,251 @@ function fichaHtmlC(J) {
           ${campos.length ? `<dl class="g-campos">${campos.map(c => `<div><dt>${esc(c.nombre)}</dt><dd>${valorTxt(c.valor)}</dd></div>`).join('')}</dl>` : `<p class="caja-cuerpo tenue g-nada">${esc(jn)} no mandó datos de este personaje.</p>`}</section>
         ${movimientosHtml(f)}
       </div>
-      <div class="g-col-der">${monedasHtml(J, f)}</div>
+      <div class="g-col-der">${monedasHtml(J, f)}${cambiosHtmlC(J, f)}${ropaHtmlC(J, f)}</div>
     </div>`;
+}
+/* ══════════════ ★ 11-dic · la ficha de Love Ritmo (contrato1): cambiar nivel, apodo y cuerpo, borrar (ADMIN) y la ROPA.
+   Cada cosa aparece sólo si el juego la declara en `capacidades.acciones`; GunBound y EDA se ven igual que antes. ══════ */
+const idC = f => (f.id != null ? f.id : f.uid);
+const notaC = r => (r && r.ok && r.d && r.d.nota ? esc(r.d.nota) : '');
+const campoC = (f, re) => ((Array.isArray(f.campos) ? f.campos : []).find(c => re.test(String(c.nombre || ''))) || {}).valor;
+const PARTES_C = [['Head', 'Cabeza'], ['Face', 'Cara'], ['Tunic', 'Arriba'], ['Pants', 'Abajo'], ['Shoes', 'Zapatos'], ['Fullset', 'Conjunto entero'], ['Accesorio', 'Accesorio']];
+const UNA_POR_PARTE = ['head', 'face', 'tunic', 'pants', 'shoes', 'fullset'];
+const parteTxt = p => (PARTES_C.find(([k]) => k.toLowerCase() === String(p || '').toLowerCase()) || [null, p ? String(p) : 'Otra'])[1];
+const generoTxt = g => ({ m: 'hombre', h: 'hombre', f: 'mujer', 0: 'hombre', 1: 'mujer' }[String(g == null ? '' : g).toLowerCase()] || (g == null || g === '' ? '' : String(g)));
+function venceC(v) {
+  if (!v) return 'permanente';
+  const t = typeof v === 'number' || /^\d{9,11}$/.test(String(v)) ? Number(v) : Date.parse(v) / 1000;
+  if (!Number.isFinite(t)) return `vence ${esc(v)}`;
+  const falta = t - Date.now() / 1000;
+  return falta <= 0 ? '<span style="color:var(--red)">vencida</span>' : `vence en ${fmtDur(falta / 60)}`;
+}
+function cambiosHtmlC(J, f) {
+  const fila = (puede, acc, icono, txt, sub) => `<li>${puede
+    ? `<button type="button" class="g-herr" data-accion="${acc}">${ic(icono, 's16')}<span><b>${txt}</b>${sub || ''}</span>${ic('right', 's14 tenue')}</button>`
+    : `<span class="g-herr off" title="${ASIG_TIP}">${ic('lock', 's16')}<span><b>${txt}</b><small>${ASIG_TIP}</small></span></span>`}</li>`;
+  const nv = campoC(f, /^nivel$/i), cu = f.apariencia && f.apariencia.cuerpo != null ? f.apariencia.cuerpo : campoC(f, /^cuerpo$/i);
+  const filas = [
+    capC(J, 'nivel') ? fila(puedeG(J, 'nivel'), 'g-nivel-c', 'star', 'Cambiar el nivel', nv != null ? `<small>Hoy: ${valorTxt(nv)}</small>` : '') : '',
+    capC(J, 'apodo') ? fila(puedeG(J, 'apodo'), 'g-apodo-c', 'user', 'Cambiar el apodo', `<small>Hoy: ${esc(f.nick || '—')}</small>`) : '',
+    capC(J, 'cuerpo') ? fila(puedeCuerpo(J), 'g-cuerpo-c', 'user', 'Cambiar el cuerpo', cu != null ? `<small>Hoy: ${valorTxt(cu)}</small>` : '') : '',
+    /* borrar es SÓLO ADMIN (no se asigna): a un moderador ni se le muestra */
+    capC(J, 'borrar') && tieneG(J, 'borrar') ? `<li><button type="button" class="g-herr g-herr-peligro" data-accion="g-borrar-c">${ic('trash', 's16')}<span><b>Borrar el personaje</b><small>Sólo ADMIN · la cuenta queda y puede crear otro</small></span>${ic('right', 's14 tenue')}</button></li>` : '',
+  ].filter(Boolean);
+  if (!filas.length) return '';
+  return `<section class="caja g-o2" aria-labelledby="gTCam"><div class="caja-cab"><h3 id="gTCam">${ic('gift', 's16')}Cambiar</h3>${f.conectado ? '<span class="sub">lo ve al volver a entrar</span>' : ''}</div>
+    <ul class="g-herrs">${filas.join('')}</ul></section>`;
+}
+function ropaHtmlC(J, f) {
+  const inv = Array.isArray(f.inventario) ? f.inventario : null, dar = capC(J, 'item/dar'), quitar = capC(J, 'item/quitar');
+  if (!inv && !dar && !quitar) return '';
+  const G = J.g, todo = G.invTodo === f.uid;
+  const partes = [...new Set((inv || []).map(x => String(x.parte || '')).filter(Boolean))];
+  const filtro = partes.length > 1 && partes.includes(G.ropaParte) ? G.ropaParte : '';      // (el de otra ficha no tapa nada)
+  const lista = (inv || []).filter(x => !filtro || String(x.parte || '') === filtro).sort((a, b) => Number(!!b.puesto) - Number(!!a.puesto));
+  const ver = todo ? lista : lista.slice(0, 10), puestas = (inv || []).filter(x => x.puesto).length, pq = quitar && puedeG(J, 'item/quitar');
+  const accs = [dar ? gBtn(J, 'item/dar', { acc: 'g-ropa-dar', icono: 'gift', txt: 'Dar ropa' }) : '',
+    inv && inv.length && sabePoner(J) ? (puedePoner(J) ? `<button type="button" class="btn chico" data-accion="g-ropa-poner">${ic('shirt', 's14')}Elegir qué se pone</button>`
+      : `<button type="button" class="btn chico g-sin" disabled title="${ASIG_TIP}">${ic('lock', 's14')}Elegir qué se pone<span class="sr"> (${ASIG_TIP.toLowerCase()})</span></button>`) : ''].join('');
+  return `<section class="caja g-o2" aria-labelledby="gTRopa"><div class="caja-cab"><h3 id="gTRopa">${ic('shirt', 's16')}Ropa</h3><span class="sub">${inv ? `${inv.length} ${inv.length === 1 ? 'prenda' : 'prendas'} · ${puestas} ${puestas === 1 ? 'puesta' : 'puestas'}` : ''}</span></div>
+    ${accs ? `<div class="caja-cuerpo g-ropa-accs">${accs}</div>` : ''}
+    ${partes.length > 1 ? `<div class="caja-cuerpo chips g-ropa-filtro" role="group" aria-label="Filtrar por parte"><button type="button" class="chipb" data-accion="g-ropa-parte" data-k="" aria-pressed="${!filtro}">Todo</button>${partes.map(p => `<button type="button" class="chipb" data-accion="g-ropa-parte" data-k="${esc(p)}" aria-pressed="${filtro === p}">${esc(parteTxt(p))}</button>`).join('')}</div>` : ''}
+    ${!inv ? `<p class="caja-cuerpo tenue g-nada">${esc(juegoCat(J.jid).nombre)} no mandó la ropa de este personaje.</p>`
+      : ver.length ? `<ul class="lista g-inv">${ver.map(x => `<li><span class="ip svg chico" style="--c:${x.puesto ? '81,216,229' : '179,139,255'}">${ic('shirt')}</span>
+        <div class="t"><b>${esc(x.nombre || `#${x.item_sn}`)}${x.puesto ? ' <span class="chip cian">Puesta</span>' : ''}</b><span>${esc(parteTxt(x.parte))} · #${esc(x.item_sn)} · ${venceC(x.vence)}</span></div>
+        ${pq ? `<button type="button" class="btn icono chico fantasma" data-accion="g-ropa-quitar" data-uid="${esc(x.uid)}" aria-label="Quitar ${esc(x.nombre || x.item_sn)}" title="Quitar">${ic('x', 's14')}</button>` : ''}</li>`).join('')}</ul>
+        ${lista.length > 10 ? `<div class="pie-tabla"><button type="button" class="btn chico fantasma" data-accion="g-inv-todo">${todo ? 'Ver menos' : `Ver las ${lista.length}`}</button><span></span></div>` : ''}`
+      : `<p class="caja-cuerpo tenue g-nada">${inv.length ? 'Nada de esa parte.' : 'No tiene ropa.'}</p>`}
+    ${quitar && !pq && inv && inv.length ? `<p class="caja-cuerpo tenue g-nota">${ic('lock', 's14')} Quitar ropa: lo asigna un ADMIN.</p>` : ''}</section>`;
+}
+function formNivelC(J, f) {
+  if (!puedeG(J, 'nivel')) return;
+  const nv = Number(campoC(f, /^nivel$/i)) || null, nick = esc(f.nick || f.uid);
+  const pn = abrirCapa(`<div class="modal" role="dialog" aria-modal="true" aria-labelledby="nvTit">
+    <div class="modal-cab"><span class="ic" style="background:rgba(227,187,103,.12);color:var(--gold)">${ic('star', 's20')}</span><div><h2 id="nvTit">Cambiar el nivel de ${nick}</h2><p>${nv ? `Hoy es nivel <b>${nv}</b>. ` : ''}La experiencia se acomoda al nivel nuevo.</p></div></div>
+    <div class="modal-cuerpo" style="display:flex;flex-direction:column;gap:10px">
+      <label class="campo" style="max-width:200px"><span class="sr">Nivel nuevo</span><input id="nvV" type="number" min="1" step="1" inputmode="numeric" value="${nv || ''}" autofocus><span class="tenue" style="font-size:13px">nivel</span></label>
+      ${f.conectado ? `<p class="g-alerta">${ic('alert', 's14')} Está conectado: queda guardado al momento, pero el juego lo muestra al volver a entrar.</p>` : ''}
+      <span id="nvErr" style="color:var(--red);font-size:12.5px"></span></div>
+    <div class="modal-pie"><button type="button" class="btn" data-accion="cerrar-capa">Cancelar</button><button type="button" class="btn prim" id="nvOk">Cambiar</button></div></div>`);
+  const v = $('#nvV', pn), ok = $('#nvOk', pn), err = t => { $('#nvErr', pn).textContent = t || ''; };
+  v.addEventListener('input', () => err(''));
+  v.addEventListener('keydown', e => { if (e.key === 'Enter') ok.click(); });
+  ok.addEventListener('click', async () => {
+    const n = Number(v.value);
+    if (!v.value || !Number.isInteger(n) || n < 1) { v.focus(); return err('Escriba un nivel (un número desde 1).'); }
+    if (n === nv) { v.focus(); return err('Ya tiene ese nivel.'); }
+    ok.disabled = true;
+    const r = await gPost(J, 'nivel', { id: idC(f), nivel: n });
+    if (!r.ok) { ok.disabled = false; return err((r.d && r.d.error) || `Error ${r.status}`); }
+    cerrarCapa();
+    const a = r.d.antes || {}, d = r.d.despues || {};
+    trasAccion(J, f.uid, r, `${nick}: nivel ${a.nivel != null ? miles(a.nivel) : nv || '?'} → ${miles(d.nivel != null ? d.nivel : n)}`, notaC(r));
+  });
+}
+function formApodoC(J, f) {
+  if (!puedeG(J, 'apodo')) return;
+  const pn = abrirCapa(`<div class="modal" role="dialog" aria-modal="true" aria-labelledby="apTit">
+    <div class="modal-cab"><span class="ic" style="background:rgba(81,216,229,.12);color:var(--cyan)">${ic('user', 's20')}</span><div><h2 id="apTit">Cambiar el apodo</h2><p>Hoy se llama <b>${esc(f.nick || f.uid)}</b>. Las reglas son las del juego: no puede usarlo otro.</p></div></div>
+    <div class="modal-cuerpo"><label class="campo"><span class="sr">Apodo nuevo</span><input id="apV" maxlength="24" value="${esc(f.nick || '')}" autocomplete="off" spellcheck="false" autofocus></label>
+      ${f.conectado ? `<p class="g-alerta" style="margin-top:10px">${ic('alert', 's14')} Está conectado: queda guardado al momento, pero el juego lo muestra al volver a entrar.</p>` : ''}
+      <div id="apErr" style="color:var(--red);font-size:12.5px;margin-top:8px"></div></div>
+    <div class="modal-pie"><button type="button" class="btn" data-accion="cerrar-capa">Cancelar</button><button type="button" class="btn prim" id="apOk">Cambiar</button></div></div>`);
+  const v = $('#apV', pn), ok = $('#apOk', pn);
+  v.addEventListener('keydown', e => { if (e.key === 'Enter') ok.click(); });
+  ok.addEventListener('click', async () => {
+    const apodo = v.value.trim();
+    if (!apodo || apodo === f.nick) { $('#apErr', pn).textContent = 'Escriba un apodo distinto.'; return; }
+    ok.disabled = true;
+    const r = await gPost(J, 'apodo', { id: idC(f), apodo });
+    if (!r.ok) { ok.disabled = false; $('#apErr', pn).textContent = (r.d && r.d.error) || `Error ${r.status}`; return; }
+    cerrarCapa();
+    trasAccion(J, f.uid, r, `Ahora se llama ${esc(typeof r.d.despues === 'string' ? r.d.despues : apodo)}`, notaC(r));
+  });
+}
+function formCuerpoC(J, f) {
+  if (!puedeCuerpo(J)) return;
+  const cu = f.apariencia && f.apariencia.cuerpo != null ? f.apariencia.cuerpo : campoC(f, /^cuerpo$/i);
+  const pn = abrirCapa(`<div class="modal" role="dialog" aria-modal="true" aria-labelledby="cuTit">
+    <div class="modal-cab"><span class="ic" style="background:rgba(81,216,229,.12);color:var(--cyan)">${ic('user', 's20')}</span><div><h2 id="cuTit">Cambiar el cuerpo de ${esc(f.nick || f.uid)}</h2><p>${cu != null ? `Hoy: <b>${valorTxt(cu)}</b>. ` : ''}Escriba el cuerpo como lo llama el juego.</p></div></div>
+    <div class="modal-cuerpo"><label class="campo" style="max-width:240px"><span class="sr">Cuerpo nuevo</span><input id="cuV" maxlength="40" autocomplete="off" spellcheck="false" autofocus></label>
+      <div id="cuErr" style="color:var(--red);font-size:12.5px;margin-top:8px"></div></div>
+    <div class="modal-pie"><button type="button" class="btn" data-accion="cerrar-capa">Cancelar</button><button type="button" class="btn prim" id="cuOk">Cambiar</button></div></div>`);
+  const ok = $('#cuOk', pn);
+  ok.addEventListener('click', async () => {
+    const t = $('#cuV', pn).value.trim();
+    if (!/^[A-Za-z0-9_.-]{1,40}$/.test(t)) { $('#cuErr', pn).textContent = 'Escriba el cuerpo (un número o un nombre sin espacios).'; return; }
+    ok.disabled = true;
+    const r = await gPost(J, 'cuerpo', { id: idC(f), forma: /^\d+$/.test(t) ? Number(t) : t });
+    if (!r.ok) { ok.disabled = false; $('#cuErr', pn).textContent = (r.d && r.d.error) || `Error ${r.status}`; return; }
+    cerrarCapa();
+    trasAccion(J, f.uid, r, `Cuerpo de ${esc(f.nick || f.uid)} cambiado`, notaC(r));
+  });
+}
+/* borrar: SÓLO ADMIN, y escribiendo el apodo actual (el juego lo vuelve a pedir: `confirmar`) */
+function formBorrarC(J, f) {
+  if (!puedeG(J, 'borrar')) return;
+  const nick = String(f.nick || '');
+  const pn = abrirCapa(`<div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="brTit">
+    <div class="modal-cab"><span class="ic">${ic('trash', 's20')}</span><div><h2 id="brTit">¿Borrar a ${esc(nick || f.uid)}?</h2><p>Se borra el personaje con su ropa, monedas y nivel. La cuenta Eñeños queda y puede crear otro. El juego hace una copia de seguridad antes, pero desde el panel <b>no se puede deshacer</b>.</p></div></div>
+    <div class="modal-cuerpo" style="display:flex;flex-direction:column;gap:8px">
+      ${f.conectado ? `<p class="g-alerta">${ic('alert', 's14')} Está conectado: el juego no lo borra hasta que salga (desconéctelo primero).</p>` : ''}
+      <span class="lab">Para confirmar, escriba su apodo: <b>${esc(nick)}</b></span>
+      <label class="campo"><span class="sr">Apodo</span><input id="brV" maxlength="40" autocomplete="off" spellcheck="false" autofocus></label>
+      <span id="brErr" style="color:var(--red);font-size:12.5px"></span></div>
+    <div class="modal-pie"><button type="button" class="btn" data-accion="cerrar-capa">Cancelar</button><button type="button" class="btn peligro lleno" id="brOk" disabled>Borrar el personaje</button></div></div>`);
+  const v = $('#brV', pn), ok = $('#brOk', pn);
+  v.addEventListener('input', () => { ok.disabled = !nick || v.value !== nick; $('#brErr', pn).textContent = ''; });
+  ok.addEventListener('click', async () => {
+    if (!nick || v.value !== nick) return;
+    ok.disabled = true;
+    const r = await gPost(J, 'borrar', { id: idC(f), confirmar: v.value });
+    if (!r.ok) { ok.disabled = false; $('#brErr', pn).textContent = (r.d && r.d.error) || `Error ${r.status}`; return; }
+    cerrarCapa();
+    toast({ t: `${esc(nick)} fue borrado`, sub: `${r.d.copia ? 'El juego hizo una copia de seguridad antes. ' : ''}${notaC(r) ? notaC(r) + ' ' : ''}Quedó en la auditoría.` });
+    delete J.g.fichas[String(f.uid)]; J.g.res = null;
+    go(`#/j/${J.jid}/${J.env}/personas`);
+  });
+}
+function formRopaDar(J, f) {
+  if (!puedeG(J, 'item/dar')) return;
+  let elegido = null, parte = '', reloj = null, nq = 0;
+  const filas = {}, nick = esc(f.nick || f.uid);
+  const pn = abrirCapa(`<div class="modal ancho" role="dialog" aria-modal="true" aria-labelledby="rdTit">
+    <div class="modal-cab"><span class="ic" style="background:rgba(243,38,134,.12);color:var(--pink)">${ic('shirt', 's20')}</span><div><h2 id="rdTit">Darle ropa a ${nick}</h2><p>Del catálogo del juego. Elija una parte, busque por nombre o número, y por cuánto tiempo.</p></div></div>
+    <div class="modal-cuerpo" style="display:flex;flex-direction:column;gap:14px">
+      <div id="rdSel">
+        <div class="chips" role="group" aria-label="Parte"><button type="button" class="chipb" data-rp="" aria-pressed="true">Todas</button>${PARTES_C.map(([k, t]) => `<button type="button" class="chipb" data-rp="${k}" aria-pressed="false">${t}</button>`).join('')}</div>
+        <label class="campo" style="margin-top:10px">${ic('search', 's16')}<span class="sr">Buscar prenda</span><input id="rdQ" placeholder="Nombre o número de la prenda…" autocomplete="off" spellcheck="false" autofocus></label>
+        <div class="jc-bus-res g-items" id="rdRes" role="listbox" aria-label="Prendas"><p class="tenue g-nada">Elija una parte o escriba para buscar.</p></div></div>
+      <div id="rdCfg" hidden></div>
+      <span id="rdErr" style="color:var(--red);font-size:12.5px"></span>
+    </div>
+    <div class="modal-pie"><button type="button" class="btn" data-accion="cerrar-capa">Cancelar</button><button type="button" class="btn prim" id="rdOk" disabled>Dar</button></div></div>`);
+  const q = $('#rdQ', pn), res = $('#rdRes', pn), cfg = $('#rdCfg', pn), ok = $('#rdOk', pn), err = t => { $('#rdErr', pn).textContent = t || ''; };
+  const desc = x => [parteTxt(x.parte), generoTxt(x.genero), x.cuerpo != null && x.cuerpo !== '' ? `cuerpo ${x.cuerpo}` : ''].filter(Boolean).map(esc).join(' · ');
+  const buscar = () => {
+    clearTimeout(reloj);
+    reloj = setTimeout(async () => {
+      const t = q.value.trim();
+      if (!t && !parte) { res.innerHTML = '<p class="tenue g-nada">Elija una parte o escriba para buscar.</p>'; return; }
+      const qs = new URLSearchParams();
+      if (t) qs.set('q', t);
+      if (parte) qs.set('parte', parte);
+      qs.set('id', String(idC(f)));
+      const n = ++nq, r = await api(gRuta(J, 'catalogo?' + qs.toString()));
+      if (n !== nq || !res.isConnected) return;
+      if (!r.ok) { res.innerHTML = `<p class="tenue g-nada">${errTxt(r)}</p>`; return; }
+      const fs = (r.d.filas || []).filter(x => x && x.item_sn != null);
+      fs.forEach(x => { filas[String(x.item_sn)] = x; });
+      res.innerHTML = fs.length ? fs.slice(0, 60).map(x => `<button type="button" data-sn="${esc(x.item_sn)}"><span class="ip svg chico" style="--c:243,38,134">${ic('shirt')}</span><span>${esc(x.nombre || `#${x.item_sn}`)}</span><small>${desc(x)} · #${esc(x.item_sn)}</small></button>`).join('')
+        : `<p class="tenue g-nada">Nada${t ? ` con «${esc(t)}»` : ''}${parte ? ` en ${esc(parteTxt(parte))}` : ''}.</p>`;
+    }, 250);
+  };
+  q.addEventListener('input', buscar);
+  $$('[data-rp]', pn).forEach(b => b.addEventListener('click', () => { parte = b.dataset.rp; $$('[data-rp]', pn).forEach(y => y.setAttribute('aria-pressed', y === b)); buscar(); q.focus(); }));
+  res.addEventListener('click', e => {
+    const b = e.target.closest('[data-sn]'); if (!b) return;
+    elegido = filas[b.dataset.sn]; if (!elegido) return;
+    $('#rdSel', pn).hidden = true; cfg.hidden = false; err('');
+    cfg.innerHTML = `<div class="g-item-elegido"><span class="ip svg" style="--c:243,38,134">${ic('shirt')}</span><div><b>${esc(elegido.nombre || `#${elegido.item_sn}`)}</b><small>${desc(elegido)} · #${esc(elegido.item_sn)}</small></div><button type="button" class="btn chico fantasma" id="rdOtra">Elegir otra</button></div>
+      <div><span class="lab">Por cuánto tiempo</span><div class="chips" role="group" aria-label="Duración">${[[0, 'Permanente'], [7, '7 días'], [30, '30 días'], [90, '90 días']].map(([d, t]) => `<button type="button" class="chipb" data-rd="${d}" aria-pressed="${d === 0}">${t}</button>`).join('')}</div>
+        <label class="campo" style="margin-top:8px;max-width:220px"><span class="sr">Días</span><input id="rdD" type="number" min="0" max="3650" value="0" inputmode="numeric"><span class="tenue" style="font-size:13px">días (0 = permanente)</span></label></div>`;
+    ok.disabled = false; ok.textContent = `Dar «${elegido.nombre || elegido.item_sn}»`;
+    $('#rdOtra', pn).addEventListener('click', () => { elegido = null; cfg.hidden = true; $('#rdSel', pn).hidden = false; ok.disabled = true; ok.textContent = 'Dar'; q.focus(); });
+    $$('[data-rd]', pn).forEach(x => x.addEventListener('click', () => { $('#rdD', pn).value = x.dataset.rd; $$('[data-rd]', pn).forEach(y => y.setAttribute('aria-pressed', y === x)); }));
+    $('#rdD', pn).addEventListener('input', e2 => $$('[data-rd]', pn).forEach(y => y.setAttribute('aria-pressed', y.dataset.rd === e2.target.value)));
+  });
+  ok.addEventListener('click', async () => {
+    if (!elegido) return;
+    const dias = Number($('#rdD', pn).value || 0);
+    if (!Number.isInteger(dias) || dias < 0 || dias > 3650) return err('Los días van de 0 (permanente) a 3650.');
+    ok.disabled = true;
+    const cuerpo = { id: idC(f), item_sn: Number(elegido.item_sn) };
+    if (dias) cuerpo.dias = dias;
+    const r = await gPost(J, 'item/dar', cuerpo);
+    if (!r.ok) { ok.disabled = false; return err((r.d && r.d.error) || `Error ${r.status}`); }
+    cerrarCapa();
+    trasAccion(J, f.uid, r, `${nick} recibió «${esc(elegido.nombre || elegido.item_sn)}»`,
+      [dias ? `Por ${dias} días.` : 'Permanente.', r.d.en_vivo ? 'Le llegó en vivo.' : '', notaC(r)].filter(Boolean).join(' '));
+  });
+}
+function formRopaPoner(J, f) {
+  if (!puedePoner(J)) return;
+  const inv = (f.inventario || []).filter(x => x && x.uid != null), nick = esc(f.nick || f.uid);
+  const orden = PARTES_C.map(([k]) => k.toLowerCase()), pos = x => { const i = orden.indexOf(String(x.parte || '').toLowerCase()); return i < 0 ? 99 : i; };
+  const grupos = new Map();
+  inv.slice().sort((a, b) => pos(a) - pos(b)).forEach(x => { const k = String(x.parte || ''); if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(x); });
+  const pn = abrirCapa(`<div class="modal ancho" role="dialog" aria-modal="true" aria-labelledby="rpTit">
+    <div class="modal-cab"><span class="ic" style="background:rgba(81,216,229,.12);color:var(--cyan)">${ic('shirt', 's20')}</span><div><h2 id="rpTit">Qué se pone ${nick}</h2><p>Marque lo que lleva puesto: una prenda por parte. Lo que no marque queda guardado en su ropa.</p></div></div>
+    <div class="modal-cuerpo g-ropa-poner" style="display:flex;flex-direction:column;gap:14px">
+      ${[...grupos.entries()].map(([k, xs]) => `<div data-parte="${esc(k.toLowerCase())}"><span class="lab">${esc(parteTxt(k))}</span>
+        <div class="g-perm-acc">${xs.map(x => `<label class="radio"><input type="checkbox" value="${esc(x.uid)}" ${x.puesto ? 'checked' : ''}><span><b>${esc(x.nombre || `#${x.item_sn}`)}</b><span>#${esc(x.item_sn)} · ${venceC(x.vence)}</span></span></label>`).join('')}</div></div>`).join('')}
+      ${f.conectado ? `<p class="g-alerta">${ic('alert', 's14')} Está conectado: puede que lo vea recién al volver a entrar.</p>` : ''}
+      <span id="rpErr" style="color:var(--red);font-size:12.5px"></span>
+    </div>
+    <div class="modal-pie"><button type="button" class="btn" data-accion="cerrar-capa">Cancelar</button><button type="button" class="btn prim" id="rpOk">Ponerle esto</button></div></div>`);
+  pn.addEventListener('change', e => {
+    const c = e.target; if (c.type !== 'checkbox' || !c.checked) return;
+    const g = c.closest('[data-parte]');
+    if (g && UNA_POR_PARTE.includes(g.dataset.parte)) $$('input[type="checkbox"]', g).forEach(o => { if (o !== c) o.checked = false; });
+  });
+  const ok = $('#rpOk', pn);
+  ok.addEventListener('click', async () => {
+    const marcados = $$('input[type="checkbox"]:checked', pn).map(c => c.value);
+    const uids = inv.filter(x => marcados.includes(String(x.uid))).map(x => x.uid);
+    ok.disabled = true;
+    const r = await gPost(J, 'ropa/poner', { id: idC(f), uids });
+    if (!r.ok) { ok.disabled = false; $('#rpErr', pn).textContent = (r.d && r.d.error) || `Error ${r.status}`; return; }
+    cerrarCapa();
+    trasAccion(J, f.uid, r, `${nick} ahora lleva ${uids.length} ${uids.length === 1 ? 'prenda' : 'prendas'}`, notaC(r));
+  });
+}
+function quitarRopaC(J, f, uid) {
+  const it = (f.inventario || []).find(x => String(x.uid) === String(uid)); if (!it || !puedeG(J, 'item/quitar')) return;
+  confirmar({ titulo: `¿Quitarle «${esc(it.nombre || it.item_sn)}»?`, icono: 'x', ok: 'Quitar',
+    txt: `Se le saca de su ropa${it.puesto ? ' (y de encima)' : ''}.${f.conectado ? ' Está conectado: puede que lo vea recién al volver a entrar.' : ''}`,
+    alAceptar: async () => { const r = await gPost(J, 'item/quitar', { id: idC(f), uid: it.uid }); trasAccion(J, f.uid, r, `Se le quitó «${esc(it.nombre || it.item_sn)}»`, notaC(r)); } });
 }
 function movimientosHtml(f) {
   if (!Array.isArray(f.movimientos)) return '';
@@ -4087,6 +4415,13 @@ function accionFicha(J, a) {
       extra: '<span class="lab">Motivo (opcional, para la auditoría)</span><label class="campo"><span class="sr">Motivo</span><input id="mdExtra" maxlength="200" autocomplete="off" placeholder="Por ejemplo: trabado en una partida"></label>',
       alAceptar: async m => trasAccion(J, uid, await gPost(J, 'echar', { id: f.id != null ? f.id : uid, motivo: m.trim() }), `${nick} fue desconectado`) });
     if (k === 'g-moneda-c') return formMonedaC(J, f, a.dataset.k);
+    if (k === 'g-nivel-c') return formNivelC(J, f);                // ★ 11-dic: Love Ritmo
+    if (k === 'g-apodo-c') return formApodoC(J, f);
+    if (k === 'g-cuerpo-c') return formCuerpoC(J, f);
+    if (k === 'g-borrar-c') return formBorrarC(J, f);
+    if (k === 'g-ropa-dar') return formRopaDar(J, f);
+    if (k === 'g-ropa-poner') return formRopaPoner(J, f);
+    if (k === 'g-ropa-quitar') return quitarRopaC(J, f, a.dataset.uid);
     return;
   }
   if (k === 'g-aviso-uno') return formAviso(J, 'uid', uid, f.nick);
@@ -4462,6 +4797,8 @@ function accionG(a) {
     case 'g-pc-perdonar': perdonarPc(J); break;
     case 'g-estado': J.g.estado = a.dataset.k; $$('[data-accion="g-estado"]').forEach(b => b.setAttribute('aria-pressed', b === a)); { const l = $('#gCon'); if (l) l.innerHTML = filasConectados(J); } break;
     case 'g-aviso': formAviso(J, a.dataset.a, a.dataset.id, a.dataset.nom || ''); break;
+    case 'g-bots': formBots(J, a.dataset.sala); break;                // ★ 11-dic: los bots de una sala (Love Ritmo)
+    case 'g-ropa-parte': J.g.ropaParte = a.dataset.k || ''; repintarFicha(J, `[data-accion="g-ropa-parte"][data-k="${CSS.escape(J.g.ropaParte)}"]`); break;
     case 'g-dar-todos': formItemTodos(J); break;                      // ★ 04-dic: «Dar un ítem» a todos (sólo ADMIN)
     case 'g-lugar': { J.g.filtro = J.g.filtro === a.dataset.k ? '' : a.dataset.k; const i = $('#gFiltro'); if (i) i.value = J.g.filtro;
       $$('[data-accion="g-lugar"]').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === J.g.filtro)); const l = $('#gCon'); if (l) l.innerHTML = filasConectados(J); break; }
@@ -4538,7 +4875,7 @@ function formPermisos(i) {
     const algoDado = x.dado_rcoin || x.dado_exp || Object.values(x.monedas || {}).some(v => v.dado);
     return `<section class="g-perm" data-juego="${esc(j)}"><h3>${etqJuego(j)} ${esc(nj)}</h3>
       <p class="tenue g-nota" data-base>${ic('check', 's14')} Siempre puede: ${base(j)}.</p>
-      ${as.length ? `<div class="g-perm-acc">${as.map(a => `<label class="radio"><input type="checkbox" value="${esc(a.id)}" ${x.acciones.includes(a.id) ? 'checked' : ''}><span><b>${esc(a.nombre)}</b>${a.cupo === 'moneda' ? '<span>con un cupo por moneda (lo que puede dar en total de cada una)</span>' : a.cupo ? `<span>con un cupo de ${a.cupo === 'rcoin' ? 'Rcoin' : 'EXP'} (lo que puede dar en total)</span>` : ''}</span></label>`).join('')}</div>`
+      ${as.length ? `<div class="g-perm-acc">${as.map(a => `<label class="radio" data-asig="${esc(a.id)}" ${declara(j, a.id) || x.acciones.includes(a.id) ? '' : 'hidden'}><input type="checkbox" value="${esc(a.id)}" ${x.acciones.includes(a.id) ? 'checked' : ''}><span><b>${esc(a.nombre)}</b>${a.cupo === 'moneda' ? '<span>con un cupo por moneda (lo que puede dar en total de cada una)</span>' : a.cupo ? `<span>con un cupo de ${a.cupo === 'rcoin' ? 'Rcoin' : 'EXP'} (lo que puede dar en total)</span>` : ''}</span></label>`).join('')}</div>`
         : `<p class="tenue g-nota">${ic('info', 's14')} En ${esc(nj)} todavía no hay nada más para asignar.</p>`}
       ${as.some(a => a.id === 'rcoin' || a.id === 'exp') ? `<div class="g-cupos">${['rcoin', 'exp'].filter(k => as.some(a => a.id === k)).map(k => `<div class="g-cupo-f" data-cupo="${k}" ${x.acciones.includes(k) ? '' : 'hidden'}><span class="lab">Cupo de ${k === 'rcoin' ? 'Rcoin' : 'EXP'}</span>
         <label class="campo"><span class="sr">Cupo</span><input type="number" min="0" max="100000000" step="1" inputmode="numeric" value="${x['cupo_' + k]}"></label>
@@ -4562,6 +4899,12 @@ function formPermisos(i) {
         ${medidor(v.dado, v.cupo)}<small class="tenue">Ya dio <b>${miles(v.dado)}</b> de ${miles(v.cupo)}.</small></div>`; }).join('');
   }
   const estadoCap = {};
+  /* ★ 11-dic: en un juego del contrato se muestra sólo lo que el juego DECLARA en `capacidades` (GunBound y EDA: «moneda»;
+     Love Ritmo: también nivel, apodo, ropa y bots). Lo ya marcado se ve siempre (para poder desmarcarlo). Si el juego no
+     contesta, se muestra todo lo del tipo */
+  const CAP_DE_ASIG = { 'item/dar': ['item/dar', 'ropa/poner', 'ropa'], apodo: ['apodo', 'cuerpo'] };
+  const declara = (j, id) => { if (!conMonedas(j) || estadoCap[j] === 'falla') return true; const c = capGuardada(j); if (!c) return id === 'moneda';
+    const a = c.acciones || []; return (CAP_DE_ASIG[id] || [id]).some(x => a.includes(x)); };
   const pn = abrirCapa(`<aside class="cajon g-cajon-perm" role="dialog" aria-modal="true" aria-labelledby="pmTit"><div class="cajon-cab">${ava(m.nombre, 'm redondo')}<div style="min-width:0"><h2 id="pmTit">Permisos de ${esc(m.nombre)}</h2><p>Moderador · Eñeños-ID ${esc(m.uid)}. Lo que puede hacer en cada juego, además de lo de base.</p></div>
     <button type="button" class="btn icono chico fantasma cerrar" data-accion="cerrar-capa" aria-label="Cerrar">${ic('x', 's16')}</button></div>
     <div class="cajon-cuerpo">${asRed.length && (m.juegos || []).length ? seccionRed() : ''}${js.length ? js.map(seccion).join('') : vacio('Ningún juego para gestionar', `Asígnele un juego que ya tenga gestión en el Coordinador${nombres.length ? ` (hoy: ${esc(nombres.join(', '))})` : ''}.`)}
@@ -4571,6 +4914,7 @@ function formPermisos(i) {
     const caja = $('[data-monedas]', s); if (!caja) return;
     const vals = {}; $$('[data-mon]', caja).forEach(d => { vals[d.dataset.mon] = $('input', d).value; });
     caja.innerHTML = monedasPerm(j, de(j), vals);
+    $$('[data-asig]', s).forEach(l => { l.hidden = !(declara(j, l.dataset.asig) || $('input', l).checked); });
     const b = $('[data-base]', s); if (b) b.innerHTML = `${ic('check', 's14')} Siempre puede: ${base(j)}.`;
   };
   js.filter(j => conMonedas(j) && !capGuardada(j)).forEach(j => {
@@ -4626,7 +4970,7 @@ async function pintarMisPermisos() {
   /* ★ contrato: los nombres de las monedas los dice cada juego */
   await Promise.all(js.filter((j, i) => rs[i].ok && rs[i].d.tipo === 'contrato1' && (rs[i].d.acciones || []).includes('moneda')).map(capDeJuego));
   if (!$('#misPermisosG')) return;
-  const nom = { rcoin: 'Rcoin', exp: 'EXP', 'item/dar': 'dar ítems', 'item/quitar': 'quitar ítems', apodo: 'cambiar apodos', licencia: 'cambiar la licencia', gorila: 'monedas gorila', chat: 'leer el chat guardado', moneda: 'dar o quitar monedas', torneos: 'manejar los torneos' };
+  const nom = { rcoin: 'Rcoin', exp: 'EXP', 'item/dar': 'dar ítems', 'item/quitar': 'quitar ítems', apodo: 'cambiar apodos', licencia: 'cambiar la licencia', gorila: 'monedas gorila', chat: 'leer el chat guardado', moneda: 'dar o quitar monedas', torneos: 'manejar los torneos', nivel: 'cambiar el nivel', bots: 'poner bots en las salas' };
   c.innerHTML = js.map((j, i) => { const r = rs[i]; if (!r.ok || !r.d.gestionable) return '';
     const ex = r.d.acciones.filter(a => nom[a]), cu = r.d.cupos || {}, contrato = r.d.tipo === 'contrato1';
     const cupoTxt = a => (a === 'moneda' ? (ms => (ms.length ? ` (le quedan ${ms.join('; ')})` : ' (sin cupo todavía)'))(Object.keys(cu).filter(k => k.startsWith('moneda:') && cu[k].cupo).map(k => `${esc(nomMonedaJuego(j, k.slice(7)))}: ${miles(cu[k].queda)} de ${miles(cu[k].cupo)}`))

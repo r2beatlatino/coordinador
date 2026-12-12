@@ -1421,6 +1421,15 @@ button.nov-cajita.libre:disabled { opacity: .5; cursor: not-allowed; }
 .g-sala-gente a { color: var(--tx-2); display: inline-flex; align-items: center; gap: 4px; }
 .g-sala-gente a svg { color: var(--gold); }
 .g-sala .pie { align-items: center; }
+/* ★ 11-dic · las salas de Love Ritmo (contrato1): los bots en oro, y la ficha: cambiar, borrar (ADMIN) y la ropa */
+.sala .plazas i.bot { background: var(--gold); opacity: .8; }
+.g-sala-gente > span { display: inline-flex; align-items: center; gap: 4px; }
+.g-sala-gente > span svg { color: var(--gold); }
+.g-herr.g-herr-peligro, .g-herr.g-herr-peligro > svg:first-child { color: #ff9db0; }
+button.g-herr.g-herr-peligro:hover { background: rgba(255,95,126,.1); }
+.g-ropa-accs { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 0; }
+.g-ropa-filtro { padding-top: 0; }
+.g-ropa-poner .g-perm-acc { margin-top: 6px; }
 /* personas: el buscador y las personas con todos sus personajes */
 .g-buscar { margin-bottom: 14px; }
 .g-busq { height: 44px; } .g-busq input { font-size: 15px; }

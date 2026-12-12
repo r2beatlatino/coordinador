@@ -91,7 +91,9 @@ VARIABLES
     R2_CUENTAS_BASE      ruta a `cuentas.db` (por omisión: en la misma carpeta donde vive `portero.db`)
     R2_CUENTAS_UID_DESDE desde qué uid se numeran las cuentas NUEVAS (por omisión `UID_NUEVAS_DESDE` = 10.000.000)
     R2_CUENTAS_FICHA_INTERNA  ficha compartida para el pedido interno `GET /cuentas/interno/cuenta/<uid>` ->
-                         `{uid, usuario, estado}` (sin esta variable, ese pedido no existe)
+                         `{uid, usuario, estado}` (sin esta variable, ese pedido no existe). ★ 11-dic: también
+                         `GET /cuentas/interno/permisos/<uid>?juego=<pase>` -> `{uid, admin, acciones}` (los permisos
+                         de GM dentro del juego; `gestion.permisos_internos`)
     R2_ANTITRAMPA_BANEO_EN  en qué falta del antitrampa se banea por juego (por omisión 3; 0 = nunca banea)
 """
 import base64
@@ -1967,6 +1969,10 @@ class _Manejador(BaseHTTPRequestHandler):
                 return self._mandar(*manifiesto(self._token(), p[1]))
             if p == ["interno", "enlaces"]:
                 return self._mandar(*enlaces_internos(self._ficha_interna()))
+            if len(p) == 3 and p[0] == "interno" and p[1] == "permisos":   # ★ 11-dic: los permisos de GM en el juego
+                q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                return self._mandar(*GE.permisos_internos(CO, sys.modules[__name__], p[2], (q.get("juego") or [""])[0],
+                                                          self._ficha_interna()))
             if len(p) == 3 and p[0] == "interno" and p[1] == "usuario":
                 return self._mandar(*usuario_interno(urllib.parse.unquote(p[2]), self._ficha_interna()))
             if ((len(p) == 3 and p[0] == "interno" and p[1] == "cuenta")

@@ -1,0 +1,119 @@
+'use strict';
+/* ★ 11-dic — la gestión de LOVE RITMO en el panel (servidor/panel/panel.js): las salas con «Bots», cambiar nivel / apodo,
+   borrar (sólo ADMIN) y la ropa. Todo sale de lo que el juego DECLARA en `capacidades` y de los permisos de la cuenta.
+   Sin dependencias ni red: ejecuta el JS real del panel con un DOM mínimo (como probar_contenido_panel.js).
+   Cada regla con su control al revés (⟲): GunBound (sólo ver/aviso/echar/moneda) se ve igual que antes.
+   node pruebas/probar_gestion_panel.js */
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const context = vm.createContext({
+  document: { querySelector: () => null, querySelectorAll: () => [], addEventListener: () => {} },
+  window: { addEventListener: () => {} }, setInterval: () => {}, setTimeout, clearTimeout, URLSearchParams,
+});
+const fuente = fs.readFileSync(path.join(__dirname, '../servidor/panel/panel.js'), 'utf8');
+assert.match(fuente, /\narrancar\(\);\s*$/);
+vm.runInContext(fuente.replace(/\narrancar\(\);\s*$/, ''), context);
+const run = code => vm.runInContext(code, context);
+let controles = 0;
+function ok(cond, texto) {
+  assert.ok(cond, texto); controles++;
+  process.stdout.write(`  ✔ ${texto}\n`);
+}
+
+run(`
+  pintarJ = () => {}; pintarAccJ = () => {}; repintarFicha = () => {}; toast = () => {};
+  var pedidos = [], proxima = { ok: true, status: 200, d: { ok: true } };
+  confirmar = d => { d.alAceptar(''); };
+  api = async (ruta, cuerpo) => { pedidos.push({ ruta, cuerpo }); return typeof proxima === 'function' ? proxima(ruta, cuerpo) : proxima; };
+  cargarFicha = () => {};
+  S.catalogo = [{ id: 'loveritmo', nombre: 'Love Ritmo' }, { id: 'gunbound', nombre: 'GunBound' }];
+  var CAP_LR = { juego: 'loveritmo', version: 1, acciones: ['ver', 'aviso', 'echar', 'moneda', 'nivel', 'apodo', 'borrar', 'bots', 'item/dar', 'item/quitar', 'ropa/poner'],
+                 monedas: [{ id: 'cash', nombre: 'Cash' }, { id: 'exp', nombre: 'Experiencia' }], entorno: 'live' };
+  var CAP_GB = { juego: 'gunbound', version: 1, acciones: ['ver', 'aviso', 'echar', 'moneda'], monedas: [{ id: 'oro', nombre: 'Oro' }] };
+  var BASE = ['ver', 'aviso', 'echar', 'mute'];
+  function pagina(jid, cap, acciones, rol) {
+    const J = nuevoJc({}, jid, 'live');
+    J.g = Object.assign(nuevoG({ tipo: 'contrato1', rol: rol || 'moderador', acciones, cupos: {} }), { ok: true, cap, t: Date.now() });
+    J.tab = 'personas'; S.jc = J;
+    return J;
+  }
+  var FICHA = { id: 7, nick: 'Lu<b>na</b>', enenos_id: null, conectado: false,
+    campos: [{ nombre: 'Nivel', valor: 12 }, { nombre: 'Cuerpo', valor: 2 }], monedas: { cash: 10, exp: 300 },
+    inventario: [{ uid: 501, item_sn: 1001, nombre: 'Gorro <i>rosa</i>', parte: 'Head', puesto: true },
+                 { uid: 502, item_sn: 1002, nombre: 'Vestido', parte: 'Tunic', puesto: false, vence: 4102444800 },
+                 { uid: 503, item_sn: 1003, nombre: 'Gorro azul', parte: 'Head', puesto: false }] };
+  function conFicha(J, f) { J.sel = '7'; J.g.fichas['7'] = { f: Object.assign({ uid: 7 }, f || FICHA) }; return fichaHtmlC(J); }
+  var SALAS = { filas: [{ sala: 3, nombre: 'Sala <b>3</b>', modo: 7, jugadores: 2, espectadores: 1, bots: 2, libres: 2, en_partida: false,
+                          con_clave: true, dueno: 'Luna', precision: [80, 95] },
+                        { sala: 4, nombre: 'Jugando', modo: 1, jugadores: 6, espectadores: 0, bots: 0, libres: 0, en_partida: true, con_clave: false, dueno: 'Sol', precision: [] }] };
+`);
+
+(async () => {
+  console.log('1 · GunBound (sólo ver, aviso, echar y moneda): igual que antes');
+  run(`var G1 = pagina('gunbound', CAP_GB, BASE.concat(['moneda']), 'moderador');`);
+  await run(`(async () => { pedidos = []; proxima = r => ({ ok: true, status: 200, d: r.endsWith('salud') ? { en_linea: true, jugando: 0 } : { filas: [] } }); await cargarTableroC(G1); })()`);
+  ok(run(`!pedidos.some(p => /salas/.test(p.ruta)) && G1.g.salasC === null`), '⟲ el tablero de GunBound no pide salas');
+  ok(run(`!/gTSal|data-accion="g-bots"/.test(cuerpoTableroC(G1))`), '⟲ y no muestra la lista de Salas');
+  ok(run(`!/Cambiar el nivel|Borrar|Poner o sacar bots|Dar ropa/.test(capacidadesHtml(G1)) && /Este juego todavía no|Usted puede/.test(capacidadesHtml(G1))`),
+    '⟲ «Lo que se puede hacer aquí» no suma filas de cosas que GunBound no declara');
+  ok(run(`(h => !/gTCam|gTRopa|g-nivel-c|g-borrar-c|g-ropa/.test(h) && /gTMon/.test(h))(conFicha(G1, { id: 7, nick: 'Gb', campos: [], monedas: { oro: 5 } }))`),
+    '⟲ la ficha de GunBound: monedas sí, ni «Cambiar» ni «Ropa»');
+
+  console.log('2 · Love Ritmo, ADMIN: salas con Bots, cambiar, borrar y ropa');
+  run(`var A = pagina('loveritmo', CAP_LR, BASE.concat(['moneda', 'nivel', 'apodo', 'item/dar', 'item/quitar', 'bots', 'borrar']), 'admin');`);
+  await run(`(async () => { pedidos = []; proxima = r => ({ ok: true, status: 200, d: r.endsWith('/salas') ? SALAS : r.endsWith('salud') ? { en_linea: true, jugando: 8 } : { filas: [] } }); await cargarTableroC(A); })()`);
+  ok(run(`pedidos.some(p => p.ruta === 'gestion/loveritmo/live/salas') && A.g.salasC.filas.length === 2`), 'el tablero pide las salas (el juego declara «bots»)');
+  const tab = run(`cuerpoTableroC(A)`);
+  ok(/id="gTSal"/.test(tab) && /2 abiertas · 1 en partida/.test(tab), 'la lista de Salas, con cuántas hay en partida');
+  ok(/Sala &lt;b&gt;3&lt;\/b&gt;/.test(tab) && !/Sala <b>3<\/b>/.test(tab), '⟲ el nombre de la sala va escapado');
+  ok(/data-accion="g-bots" data-sala="3"/.test(tab), 'la sala en espera tiene el botón «Bots»');
+  ok(/disabled title="En plena partida/.test(tab), '⟲ la sala en partida: «Bots» apagado, con el porqué');
+  ok(/precisión 80 a 95/.test(tab) && (tab.match(/<i class="bot"><\/i>/g) || []).length === 2, 'los bots con su precisión y sus lugares en oro');
+  const capA = run(`capacidadesHtml(A)`);
+  ok(/Cambiar el nivel/.test(capA) && /Poner o sacar bots/.test(capA) && /Borrar un personaje/.test(capA), 'lo nuevo aparece en «Lo que se puede hacer aquí»');
+  const fa = run(`conFicha(A)`);
+  ok(/data-accion="g-nivel-c"/.test(fa) && /Hoy: 12/.test(fa) && /data-accion="g-apodo-c"/.test(fa), 'cambiar el nivel (con el de hoy) y el apodo');
+  ok(/data-accion="g-borrar-c"/.test(fa), 'el ADMIN ve «Borrar el personaje»');
+  ok(!/g-cuerpo-c/.test(fa), '⟲ «Cambiar el cuerpo» no aparece si el juego no declara «cuerpo»');
+  ok(/id="gTRopa"/.test(fa) && /3 prendas · 1 puesta/.test(fa) && /chip cian">Puesta/.test(fa), 'la ropa, con lo puesto marcado');
+  ok(/Gorro &lt;i&gt;rosa&lt;\/i&gt;/.test(fa) && !/<i>rosa<\/i>/.test(fa), '⟲ el nombre de la prenda va escapado');
+  ok((fa.match(/data-accion="g-ropa-quitar"/g) || []).length === 3 && /data-accion="g-ropa-dar"/.test(fa) && /data-accion="g-ropa-poner"/.test(fa),
+    'quitar cada prenda, dar ropa y elegir qué se pone');
+  ok(/data-accion="g-ropa-parte" data-k="Head"/.test(fa) && /Cabeza/.test(fa) && /Arriba/.test(fa), 'el filtro por parte, en castellano');
+  run(`A.g.ropaParte = 'Tunic';`);
+  ok(run(`(h => (h.match(/data-accion="g-ropa-quitar"/g) || []).length === 1 && /Vestido/.test(h))(conFicha(A))`), 'filtrar por «Arriba» deja sólo el vestido');
+  ok(run(`(h => (h.match(/data-accion="g-ropa-quitar"/g) || []).length === 3)(conFicha(A, Object.assign({}, FICHA, { inventario: FICHA.inventario.filter(x => x.parte === 'Head').concat([{ uid: 9, item_sn: 9, nombre: 'x', parte: 'Shoes' }]) })))`),
+    '⟲ un filtro de otra ficha (sin esa parte) no tapa nada');
+  run(`A.g.ropaParte = '';`);
+
+  console.log('3 · Love Ritmo, moderador con sólo «nivel»: lo demás con candado, y sin «Borrar»');
+  run(`var M = pagina('loveritmo', CAP_LR, BASE.concat(['nivel']), 'moderador');`);
+  const fm = run(`conFicha(M)`);
+  ok(/data-accion="g-nivel-c"/.test(fm), 'el nivel se puede');
+  ok(!/data-accion="g-apodo-c"/.test(fm) && /g-herr off[^]*Cambiar el apodo/.test(fm), '⟲ el apodo, con candado («Lo asigna un ADMIN»)');
+  ok(!/g-borrar-c|Borrar el personaje/.test(fm), '⟲ «Borrar» ni se muestra (es sólo de un ADMIN, no se asigna)');
+  ok(!/data-accion="g-ropa-quitar"/.test(fm) && !/data-accion="g-ropa-dar"/.test(fm) && !/data-accion="g-ropa-poner"/.test(fm) && /Quitar ropa: lo asigna un ADMIN/.test(fm),
+    '⟲ la ropa se ve, pero sin quitar, dar ni vestir');
+  ok(/Sólo un ADMIN/.test(run(`capacidadesHtml(M)`)), '⟲ en «Lo que se puede hacer aquí», borrar dice «Sólo un ADMIN»');
+  run(`M.g.salasC = SALAS;`);
+  ok(!/data-accion="g-bots"/.test(run(`salasHtmlC(M)`)) && /Lo asigna un ADMIN/.test(run(`salasHtmlC(M)`)), '⟲ sin «bots»: el botón con candado');
+
+  console.log('4 · los pedidos que salen (forma exacta del contrato)');
+  run(`var R = pagina('loveritmo', CAP_LR, BASE.concat(['item/quitar']), 'moderador'); conFicha(R);`);
+  await run(`(async () => { pedidos = []; proxima = { ok: true, status: 200, d: { ok: true, en_vivo: false, nota: 'se verá al volver a entrar' } };
+    quitarRopaC(R, fichaSel(R), '502'); await new Promise(r => setTimeout(r, 0)); })()`);
+  ok(run(`pedidos.length === 1 && pedidos[0].ruta === 'gestion' && JSON.stringify(pedidos[0].cuerpo) === JSON.stringify({ juego: 'loveritmo', entorno: 'live', ruta: 'item/quitar', cuerpo: { id: 7, uid: 502 } })`),
+    'quitar una prenda: POST item/quitar {id, uid} (el uid con su tipo de número)');
+  ok(run(`notaC({ ok: true, d: { nota: 'se <b>verá</b>' } }) === 'se &lt;b&gt;verá&lt;/b&gt;'`), 'la «nota» del juego se muestra escapada');
+  run(`var R2 = pagina('loveritmo', CAP_LR, BASE, 'moderador'); conFicha(R2);`);
+  await run(`(async () => { pedidos = []; quitarRopaC(R2, fichaSel(R2), '502'); await new Promise(r => setTimeout(r, 0)); })()`);
+  ok(run(`pedidos.length === 0`), '⟲ sin «item/quitar» no sale nada');
+  ok(run(`puedeCuerpo(Object.assign(pagina('loveritmo', Object.assign({}, CAP_LR, { acciones: CAP_LR.acciones.concat(['cuerpo']) }), BASE.concat(['apodo'])), {}))
+       && !puedeCuerpo(pagina('loveritmo', CAP_LR, BASE.concat(['apodo'])))`),
+    '«cuerpo» se usa con el permiso «apodo», sólo si el juego lo declara');
+
+  console.log(`\n✔ probar_gestion_panel: ${controles} controles`);
+})().catch(e => { console.error(e); process.exit(1); });
