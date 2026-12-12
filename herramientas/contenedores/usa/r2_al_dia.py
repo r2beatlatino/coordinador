@@ -17,7 +17,7 @@ LOS 10 GB: el bucket es SÓLO para la release de prod. Al cambiar de release:
   1. se borra `r2.json` PRIMERO (si prod volviera a la release vieja a mitad de camino, no apuntaría a archivos borrados)
   2. lo que no cambió se MUEVE adentro de R2 (copia + borra, de a uno: el espacio no crece y no se vuelve a subir)
   3. todo lo demás que no es de la release nueva se BORRA
-  4. se sube lo que falta — y si con eso el bucket pasaría de TOPE (9,5 GB), no se sube nada: prod sigue por la CDN
+  4. se sube lo que falta — y si con eso el bucket pasaría de TOPE (12 GB; era 9,5 hasta el 08-dic), no se sube nada: prod sigue por la CDN
 ⛔ Ninguna llave se imprime: se leen del archivo de `R2_LLAVES_ARCHIVO` (chmod 600, fuera del repo).
 """
 import argparse
@@ -42,7 +42,8 @@ MARCA = os.path.join(RELEASES, "r2.json")
 LLAVE = os.environ.get("R2_LLAVES_ARCHIVO") or "/root/.r2_r2beat"   # (por omisión, el del cron del VPS de USA)
 LOG = "/opt/enenos/r2_al_dia.log"
 CANDADO = "/run/r2_al_dia.lock"
-TOPE = 9.5e9                 # bytes: el plan gratis es 10 GB, con margen
+TOPE = 12e9                  # bytes: 10 GB gratis + lo que pase se cobra a US$0,015/GB-mes (08-dic: la release llegó a 10,5 GB
+#                              y, con el tope en 9,5, prod bajaba TODO de la CDN = 1 TB de tráfico del VPS)
 HILOS = 8
 MB = 1024 * 1024
 MULTI = 64 * MB              # desde acá se sube en partes (y el ETag deja de ser el md5)
@@ -251,7 +252,7 @@ def main():
         return 1
     escribir_marca({"release": rel, "archivos": len(files), "bytes": total, "bucket_bytes": usado,
                     "fecha": time.strftime("%Y-%m-%d %H:%M:%S")})
-    anotar("✔ R2 tiene %s entera (%d archivos; bucket %.2f GB de 10): prod baja de R2, con la CDN de respaldo"
+    anotar("✔ R2 tiene %s entera (%d archivos; bucket %.2f GB): prod baja de R2, con la CDN de respaldo"
            % (rel, len(files), usado / 1e9))
     # ★ la regla del precalentado (Eñeños, 18-nov): cada publicación se precalienta — esta también
     import subprocess

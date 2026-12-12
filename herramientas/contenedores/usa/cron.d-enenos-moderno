@@ -1,0 +1,6 @@
+# ★ 23-nov Eñeñosbit 2027 (r2beat-moderno): se actualiza solo desde r2beatlatino/Enenosbit-2027, como EDA y el 2013.
+#   develop -> r2beat-moderno-prueba · main -> r2beat-moderno (prod). Script: /opt/enenos/actualizar_moderno.sh
+#   Pausar un entorno: touch /opt/enenos/moderno_<prueba|prod>/pausado
+SHELL=/bin/bash
+2-59/5 * * * * root bash /opt/enenos/actualizar_moderno.sh prueba >> /opt/enenos/moderno_prueba/actualizar.log 2>&1
+4-59/5 * * * * root bash /opt/enenos/actualizar_moderno.sh prod >> /opt/enenos/moderno_prod/actualizar.log 2>&1

@@ -1,0 +1,3 @@
+# ★ 18-nov: R2 (10 GB gratis) = la release de PROD del 2013, y sólo esa. Ver /opt/enenos/r2_al_dia.py
+SHELL=/bin/bash
+*/10 * * * * root python3 /opt/enenos/r2_al_dia.py >> /opt/enenos/r2_al_dia.log 2>&1

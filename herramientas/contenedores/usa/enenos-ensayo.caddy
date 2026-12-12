@@ -28,6 +28,13 @@ ensayo.xn--eeos-gqab.link, auth.xn--eeos-gqab.link {
 		rewrite * /eda/pase
 		reverse_proxy 127.0.0.1:35901
 	}
+	# 22-nov (lo pidió la sesión de EDA) los diagnosticos automaticos de los clientes beta del server de
+	#   PRUEBA (PR r2beatlatino/EDA#71): POST firmado -> /eda/diag del server de prueba. Solo recibe (no se lee
+	#   por aca); con EDA_DIAG vacio en /opt/eda/prueba.env contesta 404. Respaldo: *.antes-eda-diag
+	handle /eda-prueba/diag {
+		rewrite * /eda/diag
+		reverse_proxy 127.0.0.1:35901
+	}
 	# ★ 21-nov la lista FIRMADA de Eñeñosbit 2027 (el R2Beat moderno): la arma /opt/enenos/moderno_lista.sh y la firma
 	#   moderno_firmar.py con la clave de la plataforma (repo coordinador). Dice qué bajar y a qué server entrar.
 	# ★ 21-nov la del SERVIDOR DE PRUEBA de Eñeñosbit 2027 (moderno_lista.sh PRUEBA=1 + moderno_firmar.py --prueba)
@@ -72,6 +79,17 @@ ensayo.xn--eeos-gqab.link, auth.xn--eeos-gqab.link {
 	}
 	# ★ 21-nov la API del server de PRUEBA de R2Beat (con_panel.py: develop + el panel de prod, SU base): el launcher con
 	#   «Servidor de prueba» lee de acá el contenido de sus cajas. Sólo /api/…; lo interno (la ficha) no sale nunca.
+	# ★ 05-dic (Eñeños: «la zona de PRUEBA separada de la de prod»): la ZONA del launcher con «Servidor de prueba»
+	#   (N2launcher 3.0.34+ pide /zona-prueba/ con prueba prendido). Carpeta propia /opt/enenos/zona-prueba (la de
+	#   prod sigue siendo /opt/enenos/zona, servida por la pila en /zona/). Igual que la de la pila: sin caché.
+	redir /zona-prueba /zona-prueba/
+	handle_path /zona-prueba/* {
+		header Cache-Control "no-cache"
+		header X-Content-Type-Options "nosniff"
+		root * /opt/enenos/zona-prueba
+		try_files {path} {path}/index.html
+		file_server
+	}
 	handle_path /api-prueba/* {
 		handle /api/interno/* {
 			respond 404
@@ -84,7 +102,14 @@ ensayo.xn--eeos-gqab.link, auth.xn--eeos-gqab.link {
 		}
 	}
 	handle {
-		reverse_proxy 127.0.0.1:8088
+		reverse_proxy 127.0.0.1:8088 {
+			# 26-nov: con plazos (sin ellos, una conexion muerta cuelga el pedido para siempre y no deja rastro)
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 60s
+				keepalive 30s
+			}
+		}
 	}
 }
 
@@ -101,5 +126,12 @@ coordinador.xn--eeos-gqab.link {
 		-Server
 	}
 	rewrite * /coordinador{path}
-	reverse_proxy 127.0.0.1:48195
+	reverse_proxy 127.0.0.1:48195 {
+		# 26-nov: con plazos (sin ellos, una conexion muerta cuelga el pedido para siempre y no deja rastro)
+		transport http {
+			dial_timeout 5s
+			response_header_timeout 60s
+			keepalive 30s
+		}
+	}
 }

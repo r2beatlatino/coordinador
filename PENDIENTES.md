@@ -45,5 +45,5 @@
 - [ ] **4 · `RECONSTRUIR.md` completo + el simulacro** (levantar todo en una máquina vacía sólo con los repos y el respaldo)
   - [x] un solo comando, `herramientas/respaldo/restaurar.py`, + `exportar_imagenes.sh` — 12-dic
   - [x] simulacro en WSL sin internet: 13 de 13 servicios sanos en 49 s, se entra a los juegos (RECONSTRUIR.md §3) — 12-dic
-  - [ ] igualar los compose de la repo con los del VPS (Navidad, Lucky Star y el panel de Eñeñosbit sólo están allá) y sumar el vigilante
+  - [x] la repo igualada con el VPS: los compose (Navidad, Lucky Star, HWID, el panel de Eñeñosbit), Caddy, el tope de R2, el vigilante y las tareas de `cron.d` (en `usa/`) — 12-dic. ⚠ `R2_VEN_IPS` en la repo sale del `.env`; en el VPS todavía está en el override: pasarla antes de poner los de acá
   - [ ] repetirlo en un VPS de verdad (DNS, certificados, entrada desde internet)
