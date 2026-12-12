@@ -77,6 +77,10 @@ ASIGNABLES = {
     #   del nivel) y los bots de una sala (la sala tiene que estar en la sala de espera; el juego lo controla).
     "nivel": ("Cambiar el nivel", None),
     "bots": ("Poner o sacar bots en una sala", None),
+    # ★ 12-dic (Eñeños: «necesito que puedan aprobar como permiso administrable en Love Bit»): decidir las invitaciones
+    #   anticipadas de ese juego. Antes venía con el juego asignado; ahora se asigna (el ADMIN lo tiene siempre). No es
+    #   del servidor del juego: lo chequea `lanzamientos.decidir` con `puede_invitaciones`.
+    "invitaciones": ("Aprobar o rechazar invitaciones anticipadas", None),
 }
 # ★ 26-nov: acciones que NO se asignan: sólo un ADMIN (el permiso no existe para un moderador).
 SOLO_ADMIN = {"seguridad/ajustes": "Cambiar los interruptores de seguridad (topes por PC / IP, baneo por PC)",
@@ -106,7 +110,7 @@ ASIGNABLES_DE = {"r2beat": ("rcoin", "exp", "item/dar", "item/quitar", "apodo", 
                             "seguridad", "cupones", "gm_npc", "horario_bonus", "circulos", "circulo/imagen"),
                  # ★ 11-dic: lo que se asigna en un juego del contrato. El panel muestra sólo lo que CADA juego declara
                  #   en `capacidades.acciones` (GunBound y EDA, hoy sólo «moneda»; Love Ritmo, todo esto)
-                 "contrato1": ("moneda", "nivel", "apodo", "item/dar", "item/quitar", "bots")}
+                 "contrato1": ("moneda", "nivel", "apodo", "item/dar", "item/quitar", "bots", "invitaciones")}
 _MONEDA_ID = re.compile(r"^[a-z0-9_]{1,20}$")
 CUPOS = ("rcoin", "exp")
 CUPO_MAX = 100_000_000
@@ -496,6 +500,22 @@ def permisos(P, viewer, jid):
     for c in cupos.values():
         c["queda"] = max(0, c["cupo"] - c["dado"])
     return {"rol": "moderador", "acciones": list(BASE) + extra, "cupos": cupos, "poner": False}
+
+
+def puede_invitaciones(CO, P, uid, pase):
+    """★ 12-dic: ¿esta cuenta del equipo decide las invitaciones de ese juego (`pase` = la clave del lanzamiento)? ADMIN
+    siempre. MODERADOR: el juego tiene que estar asignado y, si en ese tipo de servidor «invitaciones» se asigna, tener el
+    permiso. Un juego sin gestión en el Coordinador sigue como antes (alcanza con tenerlo asignado)."""
+    rol = P.rol_de(uid)
+    if rol == "admin":
+        return True
+    if rol is None or not P.puede_en(uid, pase):
+        return False
+    jid = CO.juego_de_pase(P, pase)
+    tipo = tipo_de(CO, P, jid) if jid else None
+    if not tipo or "invitaciones" not in ASIGNABLES_DE.get(tipo, ()):
+        return True
+    return "invitaciones" in permisos(P, uid, jid)["acciones"]
 
 
 def puede_red(P, uid, accion):

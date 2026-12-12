@@ -86,6 +86,7 @@ import json
 import os
 import re
 import secrets
+import sys
 import threading
 import time
 import urllib.parse
@@ -721,7 +722,9 @@ def invitaciones(P, viewer):
             continue
         g = {"id": f["id"], "juego": juego_de_pase(P, f["juego"]), "clave": f["juego"], "nombre_juego": f["nombre_juego"],
              "etiqueta": f["etiqueta"], "uid": f["uid"], "nombre": f["apodo"] or f"Eñeños #{f['uid']}",
-             "creada": f["creada"], "vias": _vias(P, f["uid"])}
+             "creada": f["creada"], "vias": _vias(P, f["uid"]),
+             # ★ 12-dic: si ESTA cuenta puede decidirla (el permiso «invitaciones»): sin él, el panel la muestra sin botones
+             "puede": admin or GE.puede_invitaciones(sys.modules[__name__], P, viewer, f["juego"])}
         if admin:
             g["usuario"] = f["usuario"]
         out.append(g)

@@ -453,8 +453,8 @@ async function pintarInvitaciones() {
   $('#nInv').textContent = invs.length; $('#kpiInv').textContent = invs.length;
   pan.innerHTML = invs.length ? `<ul class="lista">${invs.map(v => `<li data-inv="${esc(v.id)}">${ava(v.nombre, 'redondo')}
       <div class="t"><b><a href="#/persona/${esc(v.uid)}">${esc(v.nombre)}</a> <span class="tenue" style="font-weight:500">Eñeños-ID ${esc(v.uid)}${v.usuario ? ` · ${esc(v.usuario)}` : ''}</span></b><span style="margin-top:3px">${etqJuego(v.juego)} <span class="chip mayus" style="height:18px;font-size:10px">${esc(v.etiqueta)}</span> <span class="muy-tenue">· ${haceSeg(v.creada)}</span></span></div>
-      <button type="button" class="btn chico" data-accion="inv-decidir" data-dec="aprobar" data-id="${esc(v.id)}" aria-label="Aprobar a ${esc(v.nombre)}">${ic('check', 's14')}<span>Aprobar</span></button>
-      <button type="button" class="btn icono chico fantasma" data-accion="inv-decidir" data-dec="rechazar" data-id="${esc(v.id)}" aria-label="Rechazar a ${esc(v.nombre)}" title="Rechazar">${ic('x', 's14')}</button></li>`).join('')}</ul>`
+      ${v.puede === false ? `<span class="tenue" style="font-size:12px" title="Lo asigna un ADMIN en los permisos del juego">${ic('lock', 's14')} Sin permiso para decidir</span>` : `<button type="button" class="btn chico" data-accion="inv-decidir" data-dec="aprobar" data-id="${esc(v.id)}" aria-label="Aprobar a ${esc(v.nombre)}">${ic('check', 's14')}<span>Aprobar</span></button>
+      <button type="button" class="btn icono chico fantasma" data-accion="inv-decidir" data-dec="rechazar" data-id="${esc(v.id)}" aria-label="Rechazar a ${esc(v.nombre)}" title="Rechazar">${ic('x', 's14')}</button>`}</li>`).join('')}</ul>`
     : vacio('Nada por aprobar', 'Las solicitudes llegan desde el botón «Solicitar invitación anticipada» del launcher.');
 }
 async function pintarLanzamientos() {
@@ -4976,7 +4976,8 @@ function formPermisos(i) {
      Love Ritmo: también nivel, apodo, ropa y bots). Lo ya marcado se ve siempre (para poder desmarcarlo). Si el juego no
      contesta, se muestra todo lo del tipo */
   const CAP_DE_ASIG = { 'item/dar': ['item/dar', 'ropa/poner', 'ropa'], apodo: ['apodo', 'cuerpo'] };
-  const declara = (j, id) => { if (!conMonedas(j) || estadoCap[j] === 'falla') return true; const c = capGuardada(j); if (!c) return id === 'moneda';
+  // (★ 12-dic «invitaciones» es de la PLATAFORMA, no del servidor del juego: aparece siempre, el juego no lo declara)
+  const declara = (j, id) => { if (id === 'invitaciones' || !conMonedas(j) || estadoCap[j] === 'falla') return true; const c = capGuardada(j); if (!c) return id === 'moneda';
     const a = c.acciones || []; return (CAP_DE_ASIG[id] || [id]).some(x => a.includes(x)); };
   const pn = abrirCapa(`<aside class="cajon g-cajon-perm" role="dialog" aria-modal="true" aria-labelledby="pmTit"><div class="cajon-cab">${ava(m.nombre, 'm redondo')}<div style="min-width:0"><h2 id="pmTit">Permisos de ${esc(m.nombre)}</h2><p>Moderador · Eñeños-ID ${esc(m.uid)}. Lo que puede hacer en cada juego, además de lo de base.</p></div>
     <button type="button" class="btn icono chico fantasma cerrar" data-accion="cerrar-capa" aria-label="Cerrar">${ic('x', 's16')}</button></div>
