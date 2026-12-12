@@ -26,7 +26,7 @@
   - [x] los secretos de la PC de Eñeños (`respaldo_pc.bat`: llaves de las listas, Cloudflare, SSH, grabador) — 1.º armado 20-nov 02:03 UTC
   - [x] Eñeños lo comprobó con `ver_respaldo.bat`: «✔ respaldo sano · 6 cosas» — 19-nov
   - [x] la lista al día: Eñeñosbit, Love Bit, la portería viva de EDA, la llave de las máquinas del 2013, los compose y lo suelto del VPS (24 → 52 cosas) + una prueba que caza al juego que quede afuera — 12-dic
-  - [ ] Eñeños abre el del 12-dic con `ver_respaldo.bat`
+  - [x] Eñeños abrió el del 12-dic con `ver_respaldo.bat`: «✔ respaldo sano · 52 cosas» — 12-dic
   - [ ] el botón en el panel (sólo admin)
 - [ ] **6 · La ficha `enenos.json`** de cada juego (qué sabe hacer su server, para que el panel muestre sólo lo que funciona)
   - [x] GunBound — 19-nov

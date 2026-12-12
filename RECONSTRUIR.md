@@ -99,5 +99,5 @@ repos y el archivo, y se anota acá la fecha del último simulacro que salió bi
 | repo padre + catálogo `juegos.json` + guardia | ✅ 19-nov |
 | repo GunBound público | ✅ 19-nov |
 | mudar el código de las cuentas y la casa a este repo | 🟡 19-nov copiado y con pruebas verdes; falta lo de `PENDIENTES.md` 1 y 2 |
-| «Generar backup» | 🟡 1.er respaldo real 20-nov 01:54 UTC, abierto y comprobado por Eñeños (24 cosas sanas); 12-dic 17:14 UTC el 2.º, con Eñeñosbit, Love Bit, la base viva de EDA, la llave de las máquinas del 2013 y los compose (52 cosas, 149 MB; falta que Eñeños lo abra); falta el botón |
+| «Generar backup» | 🟡 1.er respaldo real 20-nov 01:54 UTC, abierto y comprobado por Eñeños (24 cosas sanas); 12-dic 17:14 UTC el 2.º, con Eñeñosbit, Love Bit, la base viva de EDA, la llave de las máquinas del 2013 y los compose (52 cosas, 149 MB), abierto y comprobado por Eñeños; falta el botón |
 | guía completa + simulacro | ⏳ |
