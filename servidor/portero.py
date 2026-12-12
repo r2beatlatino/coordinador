@@ -32,6 +32,9 @@ LAS RUTAS (con o sin el prefijo `/cuentas`, para que Caddy pueda pasarlas como q
     POST /pase {juego}     + Bearer      -> {pase, vence}            403 si no está aprobada o está baneada
     GET  /yo               + Bearer      -> {uid, juegos}
     GET  /juego/<jid>/personajes?entorno=live|test + Bearer -> {ok, personajes, maximo}
+         (r2beat-moderno y loveritmo; ★ 11-dic: cada personaje puede traer `ranura`, 1..maximo)
+    POST /juego/<jid>/personajes/<id>/archivar?entorno=live|test + Bearer -> {ok: true}
+         ★ 11-dic: el jugador archiva uno SUYO (sólo loveritmo). 404/409 = el error del juego tal cual; 429 = freno
     GET  /manifiesto/<juego> + Bearer    -> el manifest del cliente {version, base, files[path,size,md5]}
          ★ Eñeños (11-nov): «solo las aprobadas podrán descargar / jugar». Sin aprobación no hay manifest, o sea que el
          launcher no sabe QUÉ bajar ni DE DÓNDE: la `base` lleva un tramo secreto (`/files-eda/<release>-<azar>/`).
@@ -2068,6 +2071,14 @@ class _Manejador(BaseHTTPRequestHandler):
             if p == ["salir"]:
                 salir(self._token())
                 return self._mandar(200, {"ok": True})
+            # ★ 11-dic: el jugador ARCHIVA uno de sus personajes (Bearer + X-R2, como todo POST del launcher)
+            if len(p) == 5 and p[0] == "juego" and p[2] == "personajes" and p[4] == "archivar":
+                uid = sesion_de(self._token())
+                if not uid:
+                    return self._mandar(401, {"error": "Tienes que iniciar sesión."})
+                q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query, keep_blank_values=True)
+                return self._mandar(*GE.archivar_launcher(sys.modules[__name__], uid, p[1], p[3],
+                                                          q.get("entorno", ["live"])[0]))
             return self._mandar(404, {"error": "no existe"})
         except Exception as e:                                   # noqa: BLE001
             _log(f"⚠ POST {self.path}: {e!r}")

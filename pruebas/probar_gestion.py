@@ -18,6 +18,7 @@ Cada regla con su control al revés (⟲):
       ⟲ las rutas del panel viejo de R2Beat no pasan ⟲ «rcoin» no se le asigna a un juego del contrato
       ⟲ una moneda sin cupo asignado: 403 ⟲ pasarse del cupo de oro: 403 y no viaja ⟲ el cash no gasta el del oro
  11 · ★ 11-dic LOVE RITMO (contrato1): salas, catálogo, nivel, apodo, cuerpo, bots, ropa (dar, quitar, poner) y borrar
+      (que en el juego ARCHIVA), los ARCHIVADOS y restaurar
       ⟲ sin el permiso: 403 y no viaja ⟲ «borrar» es SÓLO ADMIN (no se asigna) ⟲ cuerpos rearmados; uno malo: 400
       ⟲ el nivel no gasta el cupo de EXP ⟲ PROD y PRUEBA comparten los permisos ⟲ fuera de la lista: 404
  12 · ★ 11-dic los permisos de GM DENTRO del juego (`GET /cuentas/interno/permisos/<uid>?juego=`): ADMIN, moderador
@@ -696,6 +697,7 @@ for lista in (None, "", "inválido", str(MR2), f" {JEFA + 1}, 00{JEFA}, {MR2} ")
                     ("gunbound", "POST", "cuerpo"): {"id": 5, "forma": 2}, ("gunbound", "POST", "borrar"): {"id": 5, "confirmar": "Jugador5"},
                     ("gunbound", "POST", "bots"): {"sala": 3, "cantidad": 2}, ("gunbound", "POST", "item/dar"): {"id": 5, "item_sn": 1001},
                     ("gunbound", "POST", "item/quitar"): {"id": 5, "uid": 77}, ("gunbound", "POST", "ropa/poner"): {"id": 5, "uids": [77]},
+                    ("gunbound", "POST", "restaurar"): {"id": 5, "ranura": 1},          # ★ 11-dic (ranuras)
                     }.get((jid, metodo, ruta), {})
             qq = {"ref": GE._cupon_ref("MIOABCDEF12")} if (jid, ruta) == ("r2beat2013", "cupones/canjes") else None
             cod, d = pedir(JEFA, metodo, ruta, vale if metodo == "POST" else None, juego=jid, query=qq)
@@ -802,7 +804,7 @@ ok(cod == 200 and VISTO[-1]["ruta"].startswith("/interno/panel/catalogo?") and q
 CUERPOS = {"nivel": {"id": 5, "nivel": 30}, "apodo": {"id": 5, "apodo": "Nuevo"}, "cuerpo": {"id": 5, "forma": 2},
            "bots": {"sala": 3, "cantidad": 2, "precision": 90}, "item/dar": {"id": 5, "item_sn": 1001, "dias": 7},
            "item/quitar": {"id": 5, "uid": 77}, "ropa/poner": {"id": 5, "uids": [77, 78]},
-           "borrar": {"id": 5, "confirmar": "Jugador5"}}
+           "borrar": {"id": 5, "confirmar": "Jugador5"}, "restaurar": {"id": 5, "ranura": 2}}
 for ruta, cuerpo in CUERPOS.items():
     n = len(VISTO)
     cod, _ = lr(MLR, "POST", ruta, cuerpo)
@@ -817,7 +819,7 @@ ok(cod == 200 and d["asignables_de"].get("loveritmo") == ["moneda", "nivel", "ap
    and any(a["id"] == "bots" and a["nombre"] == "Poner o sacar bots en una sala" for a in d["asignables"]),
    f"la ADMIN le asigna todo lo del contrato a Love Ritmo, con sus textos ({cod})")
 for ruta, cuerpo in CUERPOS.items():
-    if ruta == "borrar":
+    if ruta in ("borrar", "restaurar"):
         continue
     n = len(VISTO)
     cod, d = lr(MLR, "POST", ruta, dict(cuerpo, colar="x", motivo=1))
@@ -829,8 +831,29 @@ ok(cod == 403 and len(VISTO) == n, "⟲ «borrar» con todo lo asignable igual: 
 cod, _ = lr(JEFA, "POST", "borrar", dict(CUERPOS["borrar"], colar=1))
 ok(cod == 200 and ultimo_post()["cuerpo"] == CUERPOS["borrar"] and ultimo_post()["admin"] == "1", "la ADMIN borra (rearmado)")
 _aud = P._propia().execute("SELECT accion, detalle FROM auditoria ORDER BY id DESC LIMIT 1").fetchone()
-ok(_aud["accion"] == "gestión · borrar" and _aud["detalle"] == "«Jugador5» #5 · borró el personaje (la cuenta queda)",
-   f"la auditoría del borrado ({_aud['detalle']})")
+ok(_aud["accion"] == "gestión · borrar" and _aud["detalle"] == "«Jugador5» #5 · archivó el personaje (no se pierde nada)",
+   f"la auditoría dice ARCHIVÓ (el juego ya no borra) ({_aud['detalle']})")
+# ★ 11-dic (ranuras): los ARCHIVADOS de una persona y RESTAURAR — SOLO_ADMIN, con la acción «borrar»
+n = len(VISTO)
+cod, _ = lr(MLR, "GET", "archivados", query={"enenos_id": "10000001"})
+ok(cod == 403 and len(VISTO) == n, "⟲ el moderador (con todo lo asignable) no ve los archivados: 403 y no viaja")
+n = len(VISTO)
+cod, _ = lr(MLR, "POST", "restaurar", CUERPOS["restaurar"])
+ok(cod == 403 and len(VISTO) == n, "⟲ ni restaura: 403 y no viaja")
+cod, _ = lr(JEFA, "GET", "archivados", query={"enenos_id": "10000001", "juego": "x"})
+ok(cod == 200 and VISTO[-1]["ruta"] == "/interno/panel/archivados?enenos_id=10000001" and VISTO[-1]["admin"] == "1",
+   "la ADMIN mira los archivados de una persona (GET archivados?enenos_id=)")
+cod, _ = lr(JEFA, "POST", "restaurar", dict(CUERPOS["restaurar"], ranura="2", enenos_id=7, colar=1))
+_aud = P._propia().execute("SELECT accion, detalle FROM auditoria ORDER BY id DESC LIMIT 1").fetchone()
+ok(cod == 200 and ultimo_post()["ruta"] == "/interno/panel/restaurar" and ultimo_post()["cuerpo"] == {"id": 5, "ranura": 2},
+   "la ADMIN restaura: POST restaurar {id, ranura} rearmado (la ranura en texto de dígitos pasa a número)")
+ok(_aud["accion"] == "gestión · borrar" and _aud["detalle"] == "«Jugador5» #5 · restauró el personaje en la ranura 2",
+   f"la auditoría de restaurar ({_aud['detalle']})")
+for mal, que in (({"id": 5}, "sin ranura"), ({"id": 5, "ranura": 0}, "ranura 0"), ({"id": 5, "ranura": 9}, "ranura 9"),
+                 ({"id": 5, "ranura": True}, "ranura booleana"), ({"ranura": 1}, "sin personaje")):
+    n = len(VISTO)
+    cod, _ = lr(JEFA, "POST", "restaurar", mal)
+    ok(cod == 400 and len(VISTO) == n, f"⟲ restaurar {que}: 400 y no viaja")
 cod, _ = lr(MLR, "POST", "nivel", {"id": 5, "nivel": "40"})
 _aud = P._propia().execute("SELECT accion, detalle FROM auditoria ORDER BY id DESC LIMIT 1").fetchone()
 ok(cod == 200 and ultimo_post()["cuerpo"] == {"id": 5, "nivel": 40} and _aud["detalle"] == "«Jugador5» #5 · nivel → 40",

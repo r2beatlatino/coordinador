@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""Personajes del launcher: rutas y sesiones reales, transporte interno inyectado, sin red."""
+"""Personajes del launcher: rutas y sesiones reales, transporte interno inyectado, sin red.
+★ 11-dic: Love Ritmo (con `ranura`) y ARCHIVAR un personaje desde el launcher (POST …/personajes/<id>/archivar)."""
 import contextlib
 import copy
 import io
@@ -30,7 +31,9 @@ with tempfile.TemporaryDirectory(prefix="personajes_") as tmp:
         "R2_BASE": os.path.join(tmp, "ausente.db"), "R2_ADMIN_ARCHIVO": os.path.join(tmp, "admin.txt"),
         "R2_MODERADOR_ARCHIVO": os.path.join(tmp, "moderadores.txt"),
         "R2_PANEL_GESTION": "r2beat-moderno=contrato1:http://juego-live/interno/panel;"
-                            "r2beat-moderno-prueba=contrato1:http://juego-test/interno/panel",
+                            "r2beat-moderno-prueba=contrato1:http://juego-test/interno/panel;"
+                            "loveritmo=contrato1:http://lr-live/interno/panel;"
+                            "loveritmo-prueba=contrato1:http://lr-test/interno/panel",
     })
     from servidor import portero as P
     from servidor import gestion as GE
@@ -52,6 +55,21 @@ with tempfile.TemporaryDirectory(prefix="personajes_") as tmp:
         h = Pedido(path, token, cookie)
         h.do_GET()
         return h.respuesta
+
+    ARCH = "/juego/loveritmo/personajes/21/archivar"
+
+    def postear(path=ARCH, token=None, cookie=None, xr2=True, cuerpo=b"{}"):
+        h = Pedido(path, token, cookie)
+        if xr2:
+            h.headers["X-R2"] = "1"
+        h.headers["Content-Length"] = str(len(cuerpo))
+        h.rfile = io.BytesIO(cuerpo)
+        h.do_POST()
+        return h.respuesta
+
+    def ultima_auditoria():
+        r = P._propia().execute("SELECT quien, accion, uid, juego, detalle FROM auditoria ORDER BY id DESC LIMIT 1").fetchone()
+        return tuple(r) if r else None
 
     personaje = {"id": 17, "nick": "Jugador", "sexo": "m", "nivel": 0, "conectado": True}
     datos = {"personajes": [dict(personaje, correo="privado", enenos_id=-1, inventario=["interno"])],
@@ -144,6 +162,102 @@ with tempfile.TemporaryDirectory(prefix="personajes_") as tmp:
                    f"⟲ apariencia inválida ({str(malo)[:30]}…): null, el resto llega")
             r = respuesta({"personajes": [personaje], "maximo": 4})
             ok("apariencia" not in r[1]["personajes"][0], "⟲ sin apariencia en el server: la clave no aparece")
+            ok("ranura" not in r[1]["personajes"][0], "⟲ Eñeñosbit sin ranura: la clave no aparece (igual que antes)")
+
+        print("★ 11-dic · Love Ritmo: sus personajes, con ranura")
+        lr_pj = [dict(personaje, id=21, sexo="f", ranura=2), dict(personaje, id=22, nick="Otra", conectado=False, ranura=1)]
+        with patch.object(GE, "_http", return_value=(200, {"personajes": [dict(lr_pj[0], archivado=0, enenos_id=uid),
+                                                                          lr_pj[1]], "maximo": 2})) as http:
+            cod, d = pedir("/juego/loveritmo/personajes?enenos_id=" + str(otro), token)
+            ok((cod, d) == (200, {"ok": True, "personajes": lr_pj, "maximo": 2}),
+               "Love Ritmo: los campos públicos + ranura, nada más")
+            ok(http.call_args.args == ("http://lr-live/interno/panel", "personajes", {"enenos_id": uid}, None,
+                                       f"launcher:{uid}", False), "Love Ritmo live: su pase, SU uid, sin admin")
+            pedir("/cuentas/juego/loveritmo/personajes?entorno=test", token)
+            ok(http.call_args.args[0] == "http://lr-test/interno/panel", "Love Ritmo test: el pase loveritmo-prueba")
+            for malo in (0, 3, -1, "1", True, None, 1.0, [1]):
+                http.return_value = 200, {"personajes": [dict(personaje, ranura=malo)], "maximo": 2}
+                ok(pedir("/juego/loveritmo/personajes", token) == fallo, f"⟲ ranura inválida ({malo!r}): 502 cerrado")
+            http.return_value = 200, {"personajes": [dict(personaje, ranura=1), dict(personaje, id=18, ranura=1)], "maximo": 2}
+            ok(pedir("/juego/loveritmo/personajes", token) == fallo, "⟲ dos personajes en la misma ranura: 502 cerrado")
+            http.return_value = 200, {"personajes": [dict(personaje, ranura=1), dict(personaje, id=18)], "maximo": 2}
+            r = pedir("/juego/loveritmo/personajes", token)
+            ok(r[0] == 200 and r[1]["personajes"][0]["ranura"] == 1 and "ranura" not in r[1]["personajes"][1],
+               "ranura sólo cuando viene")
+            http.return_value = 200, {"personajes": [dict(personaje, ranura=4)], "maximo": 4}
+            ok(pedir(token=token)[1]["personajes"][0]["ranura"] == 4, "Eñeñosbit con ranura (1..maximo) también pasa")
+
+        print("★ 11-dic · archivar un personaje desde el launcher")
+        with patch.object(GE, "_http", return_value=(200, {"ok": True, "detalle": "interno"})) as http:
+            P._fallos.clear()
+            ok(postear(token=token, xr2=False) == (403, {"error": "pedido no permitido"}) and not http.called,
+               "⟲ sin X-R2: 403 sin consulta interna (como todo POST del launcher)")
+            for tok in (None, "invalida", vencida):
+                ok(postear(token=tok)[0] == 401 and not http.called, "⟲ sesión ausente, inválida o vencida: 401")
+            ok(postear(cookie=cookie)[0] == 401 and not http.called, "⟲ la cookie del panel no reemplaza la sesión")
+            cod, d = postear(ARCH + "?enenos_id=" + str(otro), token,
+                             cuerpo=('{"enenos_id": %d, "id": 99}' % otro).encode())
+            ok((cod, d) == (200, {"ok": True}), "archiva: {ok: true} y nada más")
+            ok(http.call_args.args == ("http://lr-live/interno/panel", "personajes/archivar", None,
+                                       {"enenos_id": uid, "id": 21}, f"launcher:{uid}", False),
+               "viaja SU uid de sesión y el id de la ruta (ignora enenos_id e id del cliente), sin admin")
+            ok(ultima_auditoria() == (f"launcher:{uid}", "launcher · archivar personaje", uid, "loveritmo",
+                                      "personaje #21 · lo archivó el jugador desde el launcher"),
+               "queda en la auditoría del Coordinador: quién, qué personaje, qué juego")
+            postear("/cuentas" + ARCH + "?entorno=test", token)
+            ok(http.call_args.args[0] == "http://lr-test/interno/panel" and ultima_auditoria()[3] == "loveritmo-prueba",
+               "con /cuentas y entorno=test: el pase loveritmo-prueba")
+            http.reset_mock()
+            for ruta, cod_e, que in (("/juego/r2beat-moderno/personajes/21/archivar", 404, "Eñeñosbit (no archiva)"),
+                                     ("/juego/eda/personajes/21/archivar", 404, "otro juego"),
+                                     (ARCH + "?entorno=prod", 400, "entorno inválido"),
+                                     ("/juego/loveritmo/personajes/abc/archivar", 400, "id no numérico"),
+                                     ("/juego/loveritmo/personajes/-1/archivar", 400, "id negativo"),
+                                     ("/juego/loveritmo/personajes/" + "9" * 13 + "/archivar", 400, "id larguísimo"),
+                                     ("/juego/loveritmo/personajes/21/borrar", 404, "otra acción")):
+                ok(postear(ruta, token)[0] == cod_e and not http.called, f"⟲ {que}: {cod_e} sin consulta interna")
+            with patch.dict(os.environ, {"R2_PANEL_GESTION": "loveritmo=http://panel-viejo"}):
+                ok(postear(token=token)[0] == 503 and not http.called, "⟲ sin fuente contrato1: 503")
+            antes = ultima_auditoria()
+            for cod_j, cuerpo_j, esperado in (
+                    (404, {"error": "Ese personaje no es tuyo.", "detalle": "x"}, (404, {"error": "Ese personaje no es tuyo."})),
+                    (409, {"error": "Está conectado: sal del juego primero."}, (409, {"error": "Está conectado: sal del juego primero."})),
+                    (409, {"error": "Tiene pareja: primero divórciate."}, (409, {"error": "Tiene pareja: primero divórciate."})),
+                    (409, {}, (409, {"error": "ese personaje no se puede archivar ahora"})),
+                    (404, None, (404, {"error": "ese personaje no existe"}))):
+                P._fallos.clear()
+                http.return_value = cod_j, cuerpo_j
+                ok(postear(token=token) == esperado, f"el {cod_j} del juego llega tal cual (sólo su texto)")
+            for cod_j, cuerpo_j in ((400, {"error": "privado"}), (500, {"error": "privado"}), (503, {"error": "privado"}),
+                                    (200, {"ok": False}), (200, {}), (200, None)):
+                P._fallos.clear()
+                http.return_value = cod_j, cuerpo_j
+                ok(postear(token=token) == (502, {"error": "no pudimos archivar tu personaje"}),
+                   f"⟲ {cod_j} {cuerpo_j!r} del juego: 502 sin detalle interno")
+            http.side_effect = OSError("privado")
+            ok(postear(token=token) == (502, {"error": "no pudimos archivar tu personaje"}), "⟲ caída: 502")
+            http.side_effect = None
+            ok(ultima_auditoria() == antes, "⟲ lo que no se archivó no queda como archivado en la auditoría")
+            http.return_value = 200, {"ok": True}
+            # baneado en ese juego: no viaja
+            P._fallos.clear()
+            http.reset_mock()
+            c = P._propia()
+            c.execute("INSERT OR REPLACE INTO baneos (uid, juego, desde, quien, motivo, hasta) VALUES (?, ?, ?, ?, ?, ?)",
+                      (uid, "loveritmo", int(time.time()), "prueba", "prueba", None))
+            c.commit()
+            ok(postear(token=token)[0] == 403 and not http.called, "⟲ baneado en Love Ritmo: 403 sin consulta interna")
+            c.execute("DELETE FROM baneos WHERE uid = ?", (uid,))
+            c.commit()
+            # el freno: 8 pedidos por cuenta cada 15 minutos (el limitador del portero)
+            P._fallos.clear()
+            res = [postear(token=token)[0] for _ in range(P.INTENTOS_MAX)]
+            ok(res == [200] * P.INTENTOS_MAX, f"{P.INTENTOS_MAX} pedidos seguidos pasan")
+            http.reset_mock()
+            ok(postear(token=token) == (429, {"error": "Demasiados intentos. Espera unos minutos."}) and not http.called,
+               "⟲ el siguiente: 429 sin consulta interna")
+            ok(postear(token=token_otro)[0] == 200, "⟲ el freno es por cuenta: otra cuenta sigue pudiendo")
+            P._fallos.clear()
     finally:
         P.cerrar_conexiones()
 

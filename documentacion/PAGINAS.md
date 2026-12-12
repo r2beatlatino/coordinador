@@ -70,13 +70,13 @@ del contenido ejecutando el JavaScript real con un DOM mínimo, sin dependencias
 
 ## Personajes de la cuenta en el launcher
 
-`GET /juego/r2beat-moderno/personajes?entorno=live|test` (también bajo `/cuentas`)
-requiere el Bearer de la sesión del launcher; sin sesión válida devuelve 401.
+`GET /juego/<jid>/personajes?entorno=live|test` (también bajo `/cuentas`), con `<jid>` = `r2beat-moderno` o
+★ 11-dic `loveritmo`, requiere el Bearer de la sesión del launcher; sin sesión válida devuelve 401.
 El entorno por omisión es `live`; un entorno inválido devuelve 400. Otro juego
 devuelve 404. El UID siempre sale de la sesión: `enenos_id` del cliente se ignora.
 
 La fuente debe estar declarada en `R2_PANEL_GESTION` como `contrato1`, para el pase
-`r2beat-moderno` en live o `r2beat-moderno-prueba` en test. Sin esa fuente devuelve
+`<jid>` en live o `<jid>-prueba` en test. Sin esa fuente devuelve
 503. Se consulta `personajes` con `{enenos_id: uid}` mediante `gestion._http`,
 que incorpora la ficha interna, con actor `launcher:<uid>` y sin privilegios de admin.
 
@@ -84,8 +84,14 @@ La respuesta pública es `{ok: true, personajes: [{id, nick, sexo, nivel, conect
 Sólo pasan esos campos: ID entero, nick de hasta 24 caracteres, sexo `m`/`f`/`null`,
 nivel entero no negativo o `null` y conectado booleano. `maximo` es entero entre
 0 y 8 y limita la cantidad de personajes; los booleanos no cuentan como enteros.
+★ 11-dic: si el juego manda `ranura` (Love Ritmo), pasa como entero entre 1 y `maximo`; una ranura mala o
+repetida cuenta como respuesta inválida. Sin `ranura`, la clave no aparece (Eñeñosbit queda igual).
 Una respuesta inválida o un fallo del servidor devuelve exclusivamente
 502 `{"error": "no pudimos traer tus personajes"}`.
+
+★ 11-dic · **Archivar** uno de sus personajes: `POST /juego/loveritmo/personajes/<id>/archivar?entorno=live|test`
+(Bearer + `X-R2: 1`, cuerpo ignorado). Detalle completo en `documentacion/CONTRATO_PANEL.md` («Personajes del
+launcher»).
 
 `pruebas/probar_personajes.py` usa sesiones reales y transporte interno inyectado
 para comprobar ambos entornos, aislamiento de cuentas, errores y límites del contrato.
