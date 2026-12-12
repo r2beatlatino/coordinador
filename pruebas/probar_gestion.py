@@ -28,6 +28,7 @@ import contextlib
 import io
 import copy
 import json
+import time
 import urllib.parse
 import os
 import sys
@@ -814,10 +815,34 @@ ok(cod == 400, f"⟲ «borrar» no se asigna a un moderador: 400 ({cod})")
 cod, d = callado(GE.poner_permisos, CO, P, JEFA, {"uid": MLR, "juego": "loveritmo",
                                                   "acciones": ["moneda", "nivel", "apodo", "item/dar", "item/quitar", "bots"],
                                                   "cupos_monedas": {"exp": 1000, "cash": 50}})
-ok(cod == 200 and d["asignables_de"].get("loveritmo") == ["moneda", "nivel", "apodo", "item/dar", "item/quitar", "bots"]
+# (★ 12-dic: el esperado sale del código —con «invitaciones» se sumó uno—, no de una lista escrita a mano)
+ok(cod == 200 and d["asignables_de"].get("loveritmo") == list(GE.ASIGNABLES_DE["contrato1"])
+   and "invitaciones" in d["asignables_de"].get("loveritmo", [])
    and any(a["id"] == "nivel" and a["nombre"] == "Cambiar el nivel" for a in d["asignables"])
    and any(a["id"] == "bots" and a["nombre"] == "Poner o sacar bots en una sala" for a in d["asignables"]),
    f"la ADMIN le asigna todo lo del contrato a Love Ritmo, con sus textos ({cod})")
+
+print("· ★ 12-dic las INVITACIONES anticipadas de Love Bit: un permiso asignable")
+import servidor.lanzamientos as LZ   # noqa: E402
+def invitacion_pendiente(uid=987654):
+    with P._escribir:
+        c = P._propia()
+        cur = c.execute("INSERT INTO invitaciones (uid, juego, estado, creada) VALUES (?, 'loveritmo', 'pendiente', ?)", (uid, int(time.time())))
+        c.commit()
+        return cur.lastrowid
+ok(GE.puede_invitaciones(CO, P, JEFA, "loveritmo"), "la ADMIN decide siempre")
+ok(not GE.puede_invitaciones(CO, P, MLR, "loveritmo"), "⟲ el moderador de Love Bit SIN el permiso, no")
+iid = invitacion_pendiente()
+cod, d = callado(LZ.decidir, P, MLR, iid, "rechazar")
+ok(cod == 403 and "permisos" in d.get("error", "") and LZ.ficha(P, iid)["estado"] == "pendiente",
+   f"⟲ sin el permiso: 403 y la invitación sigue pendiente ({cod})")
+cod, _ = callado(GE.poner_permisos, CO, P, JEFA, {"uid": MLR, "juego": "loveritmo",      # (lo que ya tenía + «invitaciones»)
+                                                  "acciones": ["moneda", "nivel", "apodo", "item/dar", "item/quitar", "bots", "invitaciones"],
+                                                  "cupos_monedas": {"exp": 1000, "cash": 50}})
+ok(cod == 200 and GE.puede_invitaciones(CO, P, MLR, "loveritmo"), f"la ADMIN se lo asigna ({cod})")
+cod, d = callado(LZ.decidir, P, MLR, iid, "rechazar")
+ok(cod == 200 and LZ.ficha(P, iid)["estado"] == "rechazada", f"con el permiso, decide ({cod})")
+ok(GE.puede_invitaciones(CO, P, MLR, "loveritmo-prueba"), "el permiso vale también para el pase de prueba")
 for ruta, cuerpo in CUERPOS.items():
     if ruta in ("borrar", "restaurar"):
         continue

@@ -203,6 +203,10 @@ def decidir(P, uid_admin, iid, accion, ahora=None):
     # ★ 19-nov (Coordinador): un moderador con juegos asignados sólo decide las de SUS juegos
     if not P.puede_en(uid_admin, f["juego"]):
         return 403, {"error": "Ese juego no está asignado a tu cuenta."}
+    # ★ 12-dic: y, en un juego con gestión, sólo si tiene el permiso «invitaciones» (lo asigna un ADMIN)
+    from . import coordinador as CO, gestion as GE
+    if not GE.puede_invitaciones(CO, P, uid_admin, f["juego"]):
+        return 403, {"error": "Decidir las invitaciones de ese juego no está entre tus permisos: lo asigna un ADMIN."}
     if f["estado"] != "pendiente":
         return 409, {"error": f"Esa solicitud ya está {f['estado']} (por {f['quien'] or '—'}).", "invitacion": f}
     quien = P._login_de(uid_admin) or f"uid {uid_admin}"
