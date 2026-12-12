@@ -17,6 +17,11 @@ Cada regla con su control al revés (⟲):
   8 · ★ el CONTRATO común (GunBound/EDA, «contrato1:»): sus rutas, y la moneda con cupo POR MONEDA
       ⟲ las rutas del panel viejo de R2Beat no pasan ⟲ «rcoin» no se le asigna a un juego del contrato
       ⟲ una moneda sin cupo asignado: 403 ⟲ pasarse del cupo de oro: 403 y no viaja ⟲ el cash no gasta el del oro
+ 11 · ★ 11-dic LOVE RITMO (contrato1): salas, catálogo, nivel, apodo, cuerpo, bots, ropa (dar, quitar, poner) y borrar
+      ⟲ sin el permiso: 403 y no viaja ⟲ «borrar» es SÓLO ADMIN (no se asigna) ⟲ cuerpos rearmados; uno malo: 400
+      ⟲ el nivel no gasta el cupo de EXP ⟲ PROD y PRUEBA comparten los permisos ⟲ fuera de la lista: 404
+ 12 · ★ 11-dic los permisos de GM DENTRO del juego (`GET /cuentas/interno/permisos/<uid>?juego=`): ADMIN, moderador
+      con y sin «bots», cuenta común ⟲ sin ficha / otra ficha: 404 ⟲ otro juego: [] ⟲ juego inexistente: 404
 """
 import contextlib
 import io
@@ -131,6 +136,8 @@ class Juego(BaseHTTPRequestHandler):
                 {"login": "cuenta6", "faltas": 7, "evento": "cd" * 16, "que": "Combo imposible"}]})
         if self.path.split("?")[0].endswith("/cupones/canjes"):
             return self._mandar(200, dict(respuesta(), canjes=[{"uid": 5, "apodo": "Jugador5", "cuando": 1}]))
+        if "/interno/panel/ficha/" in self.path:                            # ★ 11-dic: la ficha del contrato (con su apodo)
+            return self._mandar(200, dict(respuesta(), nick="Jugador5"))
         if self.path.split("?")[0].rsplit("/", 2)[-2:][0] == "usuario":     # ★ 06-dic: la ficha (como la del juego: `nick` arriba)
             return self._mandar(200, dict(respuesta(), nick="Jugador5"))
         return self._mandar(200, respuesta())
@@ -179,12 +186,13 @@ from servidor import gestion as GE         # noqa: E402
 
 with contextlib.redirect_stdout(io.StringIO()):
     UID = {}
-    for i, u in enumerate(["jefa", "modr2", "modgb", "modviejo"]):
+    for i, u in enumerate(["jefa", "modr2", "modgb", "modviejo", "modlr", "modlr2", "comun"]):
         UID[u] = P.registrar(u, clave_txt=f"clave-{u}", ip=f"10.3.0.{i}")[1]["uid"]
 open(os.environ["R2_ADMIN_ARCHIVO"], "w", encoding="utf-8").write(f"{UID['jefa']}\n")
 open(os.environ["R2_MODERADOR_ARCHIVO"], "w", encoding="utf-8").write(
-    f"{UID['modr2']} r2beat2013\n{UID['modgb']} gunbound\n{UID['modviejo']}\n")
+    f"{UID['modr2']} r2beat2013\n{UID['modgb']} gunbound\n{UID['modviejo']}\n{UID['modlr']} loveritmo\n{UID['modlr2']} loveritmo\n")
 JEFA, MR2, MGB, VIEJO = (UID[k] for k in ("jefa", "modr2", "modgb", "modviejo"))
+MLR, MLR2, COMUN = UID["modlr"], UID["modlr2"], UID["comun"]       # ★ 11-dic: Love Ritmo (y una cuenta común)
 
 
 def callado(f, *a, **k):
@@ -648,8 +656,9 @@ ok(sorted(res) == [200, 403, 403, 403], f"⟲ cuatro +200 de oro a la vez con 30
 cod, _ = pedir(MR2, "GET", "capacidades", juego="gunbound")
 ok(cod == 404, f"⟲ el moderador de R2Beat en GunBound: 404 ({cod})")
 cod, d = callado(GE.ver_permisos, CO, P, JEFA)
-ok(d.get("asignables_de", {}).get("gunbound") == ["moneda"] and "rcoin" in d["asignables_de"]["r2beat2013"],
-   "el panel sabe qué se asigna en cada juego")
+ok(d.get("asignables_de", {}).get("gunbound") == list(GE.ASIGNABLES_DE["contrato1"]) and "moneda" in d["asignables_de"]["gunbound"]
+   and "rcoin" in d["asignables_de"]["r2beat2013"] and "rcoin" not in d["asignables_de"]["gunbound"],
+   "el panel sabe qué se asigna en cada juego (por tipo; el panel filtra con lo que el juego declara)")
 
 print("9 · privacidad en TODAS las rutas de ambos tipos, también POST y errores")
 
@@ -681,7 +690,13 @@ for lista in (None, "", "inválido", str(MR2), f" {JEFA + 1}, 00{JEFA}, {MR2} ")
                     ("r2beat2013", "POST", "gmnpc"): {"npc": "king"},                      # ★ 27-nov: ídem GM NPC
                     ("r2beat2013", "POST", "circulo/5/quitar_aporte"): {"uids": [5], "simular": True},   # ★ 11-dic: círculos
                     ("r2beat2013", "POST", "circulo/5/imagen"): {"quitar": True},
-                    ("r2beat2013", "POST", "gmnpc/cerrar"): {"usn": 5}}.get((jid, metodo, ruta), {})
+                    ("r2beat2013", "POST", "gmnpc/cerrar"): {"usn": 5},
+                    # ★ 11-dic: las del contrato que se rearman (Love Ritmo): un cuerpo válido de cada una
+                    ("gunbound", "POST", "nivel"): {"id": 5, "nivel": 30}, ("gunbound", "POST", "apodo"): {"id": 5, "apodo": "Otro"},
+                    ("gunbound", "POST", "cuerpo"): {"id": 5, "forma": 2}, ("gunbound", "POST", "borrar"): {"id": 5, "confirmar": "Jugador5"},
+                    ("gunbound", "POST", "bots"): {"sala": 3, "cantidad": 2}, ("gunbound", "POST", "item/dar"): {"id": 5, "item_sn": 1001},
+                    ("gunbound", "POST", "item/quitar"): {"id": 5, "uid": 77}, ("gunbound", "POST", "ropa/poner"): {"id": 5, "uids": [77]},
+                    }.get((jid, metodo, ruta), {})
             qq = {"ref": GE._cupon_ref("MIOABCDEF12")} if (jid, ruta) == ("r2beat2013", "cupones/canjes") else None
             cod, d = pedir(JEFA, metodo, ruta, vale if metodo == "POST" else None, juego=jid, query=qq)
             ok(cod == 200 and (d["filas"][0].get("ip") == PRIVADOS["ip"] and len(d["campos"]) == 4 if autorizado
@@ -761,6 +776,174 @@ for viewer, jid, cid, que in ((MGB, "r2beat2013", "12", "el moderador de OTRO ju
     n = len(VISTO)
     cod, _, _ = callado(GE.logo_circulo, CO, P, viewer, jid, "test" if que is None else "live", cid)
     ok(cod == 404 and len(VISTO) == n, f"⟲ {que or 'un entorno sin servidor (TEST)'}: 404 y no se pide nada")
+
+print("11 · ★ 11-dic LOVE RITMO (contrato1): las rutas nuevas, permisos, SOLO_ADMIN, cupos y cuerpos rearmados")
+os.environ["R2_VEN_IPS"] = ""
+URL_C1 = URL.replace("/api/interno/panel", "/interno/panel")
+os.environ["R2_PANEL_GESTION"] = (f"r2beat2013={URL};gunbound=contrato1:{URL_C1};"
+                                  f"loveritmo=contrato1:{URL_C1};loveritmo-prueba=contrato1:{URL_C1}")
+ok(GE.tipo_de(CO, P, "loveritmo") == "contrato1", "Love Ritmo es del contrato (prod y prueba con el mismo id del catálogo)")
+
+
+def lr(viewer, metodo, ruta, cuerpo=None, entorno="live", query=None):
+    return pedir(viewer, metodo, ruta, cuerpo, entorno=entorno, juego="loveritmo", query=query)
+
+
+def ultimo_post():
+    return [v for v in VISTO if v["cuerpo"] is not None][-1]
+
+
+cod, _ = lr(MLR, "GET", "salas")
+ok(cod == 200 and VISTO[-1]["ruta"].split("?")[0] == "/interno/panel/salas", f"el moderador de Love Ritmo mira las salas (base) ({cod})")
+cod, _ = lr(MLR, "GET", "catalogo", query={"q": "vestido", "parte": "Tunic", "id": "5", "juego": "x"})
+qs = urllib.parse.parse_qs(urllib.parse.urlparse(VISTO[-1]["ruta"]).query)
+ok(cod == 200 and VISTO[-1]["ruta"].startswith("/interno/panel/catalogo?") and qs == {"q": ["vestido"], "parte": ["Tunic"], "id": ["5"]},
+   "el catálogo (base) viaja con q, parte e id (y no con `juego`)")
+CUERPOS = {"nivel": {"id": 5, "nivel": 30}, "apodo": {"id": 5, "apodo": "Nuevo"}, "cuerpo": {"id": 5, "forma": 2},
+           "bots": {"sala": 3, "cantidad": 2, "precision": 90}, "item/dar": {"id": 5, "item_sn": 1001, "dias": 7},
+           "item/quitar": {"id": 5, "uid": 77}, "ropa/poner": {"id": 5, "uids": [77, 78]},
+           "borrar": {"id": 5, "confirmar": "Jugador5"}}
+for ruta, cuerpo in CUERPOS.items():
+    n = len(VISTO)
+    cod, _ = lr(MLR, "POST", ruta, cuerpo)
+    ok(cod == 403 and len(VISTO) == n, f"⟲ moderador sin permisos asignados: POST {ruta} 403 y no viaja")
+cod, _ = callado(GE.poner_permisos, CO, P, JEFA, {"uid": MLR, "juego": "loveritmo", "acciones": ["borrar"]})
+ok(cod == 400, f"⟲ «borrar» no se asigna a un moderador: 400 ({cod})")
+cod, d = callado(GE.poner_permisos, CO, P, JEFA, {"uid": MLR, "juego": "loveritmo",
+                                                  "acciones": ["moneda", "nivel", "apodo", "item/dar", "item/quitar", "bots"],
+                                                  "cupos_monedas": {"exp": 1000, "cash": 50}})
+ok(cod == 200 and d["asignables_de"].get("loveritmo") == ["moneda", "nivel", "apodo", "item/dar", "item/quitar", "bots"]
+   and any(a["id"] == "nivel" and a["nombre"] == "Cambiar el nivel" for a in d["asignables"])
+   and any(a["id"] == "bots" and a["nombre"] == "Poner o sacar bots en una sala" for a in d["asignables"]),
+   f"la ADMIN le asigna todo lo del contrato a Love Ritmo, con sus textos ({cod})")
+for ruta, cuerpo in CUERPOS.items():
+    if ruta == "borrar":
+        continue
+    n = len(VISTO)
+    cod, d = lr(MLR, "POST", ruta, dict(cuerpo, colar="x", motivo=1))
+    ok(cod == 200 and VISTO[n]["ruta"] == f"/interno/panel/{ruta}" and VISTO[n]["cuerpo"] == cuerpo and VISTO[n]["admin"] == "0",
+       f"moderador con permiso: POST {ruta} viaja REARMADO (sin campos colados) ({cod})")
+n = len(VISTO)
+cod, _ = lr(MLR, "POST", "borrar", CUERPOS["borrar"])
+ok(cod == 403 and len(VISTO) == n, "⟲ «borrar» con todo lo asignable igual: 403 y no viaja (SOLO_ADMIN)")
+cod, _ = lr(JEFA, "POST", "borrar", dict(CUERPOS["borrar"], colar=1))
+ok(cod == 200 and ultimo_post()["cuerpo"] == CUERPOS["borrar"] and ultimo_post()["admin"] == "1", "la ADMIN borra (rearmado)")
+_aud = P._propia().execute("SELECT accion, detalle FROM auditoria ORDER BY id DESC LIMIT 1").fetchone()
+ok(_aud["accion"] == "gestión · borrar" and _aud["detalle"] == "«Jugador5» #5 · borró el personaje (la cuenta queda)",
+   f"la auditoría del borrado ({_aud['detalle']})")
+cod, _ = lr(MLR, "POST", "nivel", {"id": 5, "nivel": "40"})
+_aud = P._propia().execute("SELECT accion, detalle FROM auditoria ORDER BY id DESC LIMIT 1").fetchone()
+ok(cod == 200 and ultimo_post()["cuerpo"] == {"id": 5, "nivel": 40} and _aud["detalle"] == "«Jugador5» #5 · nivel → 40",
+   f"el nivel en texto de dígitos se pasa a número, y la auditoría dice a quién y qué ({_aud['detalle']})")
+cod, _ = lr(MLR, "POST", "bots", {"sala": 3, "cantidad": 0, "precision": ""})
+ok(cod == 200 and ultimo_post()["cuerpo"] == {"sala": 3, "cantidad": 0}, "sacar los bots (0) y sin precisión: no viaja `precision`")
+cod, _ = lr(MLR, "POST", "item/dar", {"id": "abc-1", "item_sn": 1001, "dias": 0})
+ok(cod == 200 and ultimo_post()["cuerpo"] == {"id": "abc-1", "item_sn": 1001}, "dar permanente (días 0): no viaja `dias`; id de texto vale")
+cod, _ = lr(MLR, "POST", "ropa/poner", {"id": 5, "uids": []})
+ok(cod == 200 and ultimo_post()["cuerpo"] == {"id": 5, "uids": []}, "ponerle nada (sacarle todo) también es un pedido válido")
+for ruta, mal, que in (("nivel", {"id": 5, "nivel": 0}, "nivel 0"), ("nivel", {"id": 5, "nivel": True}, "nivel booleano"),
+                       ("nivel", {"nivel": 3}, "sin personaje"), ("nivel", {"id": "a/b", "nivel": 3}, "id con barra"),
+                       ("apodo", {"id": 5, "apodo": "  "}, "apodo vacío"), ("apodo", {"id": 5, "apodo": "x" * 41}, "apodo larguísimo"),
+                       ("bots", {"sala": 3}, "bots sin cantidad"), ("bots", {"sala": 3, "cantidad": -1}, "cantidad negativa"),
+                       ("bots", {"sala": 3, "cantidad": 2, "precision": 101}, "precisión 101"), ("bots", {"cantidad": 2}, "bots sin sala"),
+                       ("item/dar", {"id": 5}, "dar sin prenda"), ("item/dar", {"id": 5, "item_sn": 1, "dias": 5000}, "5000 días"),
+                       ("item/quitar", {"id": 5}, "quitar sin prenda"), ("ropa/poner", {"id": 5, "uids": "77"}, "uids no lista"),
+                       ("ropa/poner", {"id": 5, "uids": list(range(40))}, "más de 32 prendas"), ("cuerpo", {"id": 5, "forma": None}, "sin cuerpo")):
+    n = len(VISTO)
+    cod, _ = lr(MLR, "POST", ruta, mal)
+    ok(cod == 400 and len(VISTO) == n, f"⟲ {ruta}: {que}: 400 y no viaja")
+for metodo, ruta in (("POST", "ropa/sacar"), ("POST", "item/dar/5"), ("GET", "salas/3"), ("POST", "usuario/5/apodo"), ("GET", "catalogo/x")):
+    n = len(VISTO)
+    cod, _ = lr(JEFA, metodo, ruta, {} if metodo == "POST" else None)
+    ok(cod == 404 and len(VISTO) == n, f"⟲ fuera de la lista cerrada: {metodo} {ruta} 404 aunque sea ADMIN")
+# el cupo: por moneda (también la experiencia); el nivel no lo gasta
+cod, d = lr(MLR, "POST", "moneda", {"id": 5, "moneda": "exp", "cantidad": 900})
+ok(cod == 200 and d["cupos"]["moneda:exp"]["queda"] == 100, f"+900 de experiencia: le quedan 100 ({cod})")
+n = len(VISTO)
+cod, d = lr(MLR, "POST", "moneda", {"id": 5, "moneda": "exp", "cantidad": 101})
+ok(cod == 403 and len(VISTO) == n, f"⟲ +101 de experiencia pasa el cupo: 403 y no viaja ({d.get('error')})")
+n = len(VISTO)
+cod, d = lr(MLR, "POST", "moneda", {"id": 5, "moneda": "beat", "cantidad": 1})
+ok(cod == 403 and len(VISTO) == n and "beat" in d.get("error", ""), "⟲ Beat sin cupo asignado: 403 y no viaja")
+cod, _ = lr(MLR, "POST", "nivel", {"id": 5, "nivel": 99})
+ok(cod == 200 and GE.permisos(P, MLR, "loveritmo")["cupos"]["moneda:exp"]["dado"] == 900, "⟲ el nivel no gasta el cupo de experiencia")
+# PROD y PRUEBA: el mismo permiso (la fila `loveritmo`)
+cod, _ = lr(MLR, "POST", "bots", {"sala": 1, "cantidad": 1}, entorno="test")
+ok(cod == 200 and ultimo_post()["cuerpo"] == {"sala": 1, "cantidad": 1}, "en PRUEBA vale lo asignado en `loveritmo` (misma fila)")
+cod, d = lr(MLR, "POST", "moneda", {"id": 5, "moneda": "exp", "cantidad": 101}, entorno="test")
+ok(cod == 403, "⟲ y el cupo también es el mismo en PRUEBA")
+# los demás moderadores
+cod, _ = lr(MGB, "GET", "salas")
+ok(cod == 404, f"⟲ el moderador de GunBound en Love Ritmo: 404 ({cod})")
+n = len(VISTO)
+cod, _ = lr(MLR2, "POST", "bots", {"sala": 3, "cantidad": 1})
+ok(cod == 403 and len(VISTO) == n, "⟲ otro moderador de Love Ritmo sin «bots»: 403 y no viaja")
+cod, d = lr(MLR2, "GET", "conectados")
+ok(cod == 200 and sin_privados(d), "el moderador de Love Ritmo mira sin privados")
+
+print("12 · ★ 11-dic los permisos de GM DENTRO del juego (el server del juego pregunta)")
+callado(GE.poner_permisos, CO, P, JEFA, {"uid": MLR2, "juego": "loveritmo", "acciones": ["apodo"]})
+
+
+def internos(uid, juego, ficha=FICHA):
+    return callado(GE.permisos_internos, CO, P, uid, juego, ficha)
+
+
+cod, d = internos(JEFA, "loveritmo")
+ok(cod == 200 and d["uid"] == JEFA and d["admin"] is True and {"ver", "bots", "nivel", "borrar", "moneda"} <= set(d["acciones"])
+   and "rcoin" not in d["acciones"] and "seguridad/ajustes" not in d["acciones"],
+   f"ADMIN: todo lo del tipo del juego (con «borrar»), nada de R2Beat ({d.get('acciones')})")
+cod, d = internos(MLR, "loveritmo")
+ok(cod == 200 and d["admin"] is False and "bots" in d["acciones"] and "ver" in d["acciones"] and "borrar" not in d["acciones"],
+   f"moderador con «bots»: base + lo suyo ({d.get('acciones')})")
+ok(set(d) == {"uid", "admin", "acciones"} and "cupo" not in json.dumps(d), "sin cupos ni nada más")
+cod, d = internos(MLR2, "loveritmo")
+ok(cod == 200 and "bots" not in d["acciones"] and "apodo" in d["acciones"], f"⟲ moderador sin «bots»: no lo tiene ({d.get('acciones')})")
+cod, d = internos(COMUN, "loveritmo")
+ok(cod == 200 and d == {"uid": COMUN, "admin": False, "acciones": []}, "⟲ una cuenta común: nada")
+cod, d = internos(MLR, "loveritmo-prueba")
+ok(cod == 200 and "bots" in d["acciones"], "el pase de PRUEBA es la misma fila que el de PROD")
+cod, d = internos(MLR, "r2beat2013")
+ok(cod == 200 and d["acciones"] == [], "⟲ otro juego (no asignado): nada")
+cod, d = internos(MGB, "loveritmo")
+ok(cod == 200 and d["acciones"] == [], "⟲ el moderador de GunBound pregunta por Love Ritmo: nada")
+cod, d = internos(VIEJO, "loveritmo")
+ok(cod == 200 and d["acciones"] == [], "⟲ el moderador de formato viejo: nada")
+for ficha, que in (("", "sin ficha"), ("otra-ficha", "con otra ficha")):
+    cod, d = internos(MLR, "loveritmo", ficha)
+    ok(cod == 404 and "acciones" not in d, f"⟲ {que}: 404")
+_f = os.environ.pop("R2_CUENTAS_FICHA_INTERNA")
+cod, _ = internos(MLR, "loveritmo")
+os.environ["R2_CUENTAS_FICHA_INTERNA"] = _f
+ok(cod == 404, "⟲ sin la variable en el Coordinador: 404")
+for uid, juego, esperado, que in ((MLR, "no-existe", 404, "un juego inexistente"), (MLR, "", 404, "sin juego"),
+                                  ("abc", "loveritmo", 400, "un uid con letras"), (True, "loveritmo", 400, "un uid booleano")):
+    cod, _ = internos(uid, juego)
+    ok(cod == esperado, f"⟲ {que}: {esperado} ({cod})")
+# y por HTTP, como lo pide el juego (la ruta del portero, con y sin /cuentas)
+srv = callado(P.servidor, 0)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+base = f"http://127.0.0.1:{srv.server_address[1]}"
+
+
+def get(ruta, ficha=FICHA):
+    import urllib.request
+    import urllib.error
+    req = urllib.request.Request(base + ruta, headers={"X-Ficha-Interna": ficha} if ficha else {})
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"{}")
+
+
+cod, d = callado(get, f"/cuentas/interno/permisos/{MLR}?juego=loveritmo-prueba")
+ok(cod == 200 and d["uid"] == MLR and "bots" in d["acciones"], f"HTTP: GET /cuentas/interno/permisos/<uid>?juego= ({cod})")
+cod, d = callado(get, f"/interno/permisos/{MLR2}?juego=loveritmo")
+ok(cod == 200 and "bots" not in d["acciones"], "HTTP: también sin el prefijo /cuentas")
+cod, _ = callado(get, f"/cuentas/interno/permisos/{MLR}?juego=loveritmo", ficha="")
+ok(cod == 404, f"⟲ HTTP sin ficha: 404 ({cod})")
+srv.shutdown()
 
 juego_srv.shutdown()
 P.cerrar_conexiones()
