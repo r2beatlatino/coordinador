@@ -4,6 +4,8 @@
 > **estos repos** y **el respaldo cifrado de Eñeños** (`enenos_respaldo_<fecha>.age`) más su clave.
 > ⚠ Esta guía se va completando a medida que el código del Coordinador se muda a este repo (ver «Estado»).
 
+La vista general (qué es cada cosa, qué cuentas hacen falta, qué hacer si sólo se perdió la PC): [`EMPEZAR.md`](EMPEZAR.md).
+
 ## 0 · Qué hay en cada lado
 
 | dónde | qué | quién lo tiene |
