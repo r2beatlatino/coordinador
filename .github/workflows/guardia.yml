@@ -15,3 +15,4 @@ jobs:
       - run: python pruebas/probar_restaurar.py
       - run: sudo apt-get update && sudo apt-get install -y age
       - run: python pruebas/probar_respaldo.py
+      - run: python pruebas/probar_armar_kit.py

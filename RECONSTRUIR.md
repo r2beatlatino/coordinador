@@ -55,6 +55,11 @@ Al reconstruir, cada cosa vuelve a su lugar en la carpeta del usuario.
 
 `ver_respaldo.bat` comprueba el más nuevo de cada uno (VPS y PC).
 
+**El kit — todo lo que sólo vive en la PC.** `herramientas/respaldo/armar_kit.py --lista kit.json --salida <carpeta>` junta en una
+carpeta para llevarse (pendrive y nube) los dos respaldos, la llave, los proyectos que no están en GitHub, lo que quedó sin guardar,
+las notas y las historias grandes. Cifra para la misma llave y vuelve a abrir cada archivo entero antes de darlo por bueno.
+Al lado van `kit_LEEME.txt`, `kit_abrir.bat` y `kit_comprobar.bat` (este último, después de copiarlo). El primero: 13-dic-2026.
+
 ⏳ Falta: el botón en el panel.
 
 ## 2 · Levantar todo

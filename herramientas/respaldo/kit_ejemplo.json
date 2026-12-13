@@ -1,0 +1,9 @@
+{
+  "_que_es": "Ejemplo de la lista de armar_kit.py. La de verdad tiene rutas de la PC: no va en la repo.",
+  "partes": [
+    { "archivo": "1_esencial/enenos_respaldo_llave.age", "tipo": "copia", "ruta": "C:/…/llave_respaldo/enenos_respaldo_llave.age", "que_trae": "la llave que abre todo" },
+    { "archivo": "2_proyectos/proyectos.tar.gz.age", "tipo": "repos", "rutas": { "MiProyecto": "C:/…/MiProyecto" }, "que_trae": "los proyectos que no están en GitHub" },
+    { "archivo": "2_proyectos/fuentes.tar.gz.age", "tipo": "carpetas", "solo": ["*.py", "*.md", "*.blend"], "tope_mb": 20, "ignorar": ["cache"], "rutas": { "sueltos": "D:/…/sueltos" }, "que_trae": "programas sueltos" },
+    { "archivo": "3_historia/juego.bundle.age", "tipo": "bundle", "ruta": "C:/…/juego", "que_trae": "una historia grande" }
+  ]
+}

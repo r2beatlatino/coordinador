@@ -1,0 +1,28 @@
+KIT DE EÑEÑOS  ·  13-dic-2026
+=============================
+
+Para volver a empezar si se pierde la PC. Junto con las repos de GitHub (r2beatlatino), acá está todo lo demás.
+Todo lo que termina en .age está CIFRADO: sin la contraseña no lo abre nadie. Tampoco vos: si se pierde la contraseña, se pierde el kit.
+
+QUÉ HAY
+  1_esencial     lo que no puede faltar: las bases y claves del VPS, las llaves, las imágenes y las notas (unos 370 MB)
+  2_proyectos    los proyectos que no están en GitHub y lo que nunca se había guardado
+  3_historia     la historia completa del R2Beat 2013, con el cliente de cada época (8,4 GB)
+  4_chats        todas las conversaciones con Claude (opcional)
+  abrir          los programas para abrirlo y comprobarlo
+  MANIFIESTO     qué trae cada archivo
+
+CÓMO GUARDARLO
+  - Copialo a un pendrive o disco y a una nube. Las dos cosas, si se puede.
+  - Si sólo entra una parte: las carpetas 1_esencial y abrir, y los archivos LEEME, EMPEZAR y MANIFIESTO.
+  - El pendrive tiene que estar en exFAT o NTFS: en FAT32 no entra un archivo de 8 GB.
+  - Después de copiar: abrir\COMPROBAR.bat dice si llegó entero.
+  - La contraseña va en OTRO lugar, nunca junto al kit.
+
+CÓMO ABRIRLO
+  Arrastrá un archivo .age encima de  abrir\ABRIR.bat  y escribí la contraseña. Queda en C:\kit_abierto (sin cifrar: borralo después).
+
+SI HAY QUE EMPEZAR DE CERO
+  1. Leer EMPEZAR.md, que está acá al lado: qué es cada cosa, dónde está y en qué orden volver.
+  2. Abrir  1_esencial\guia_completa.tar.gz.age : es la misma guía con lo privado (máquinas, dominios, a dónde va cada llave).
+  3. Para una historia (.bundle):   git clone 2013_historia.bundle mi_carpeta
