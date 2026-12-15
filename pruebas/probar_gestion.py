@@ -699,6 +699,7 @@ for lista in (None, "", "inválido", str(MR2), f" {JEFA + 1}, 00{JEFA}, {MR2} ")
                     ("gunbound", "POST", "bots"): {"sala": 3, "cantidad": 2}, ("gunbound", "POST", "item/dar"): {"id": 5, "item_sn": 1001},
                     ("gunbound", "POST", "item/quitar"): {"id": 5, "uid": 77}, ("gunbound", "POST", "ropa/poner"): {"id": 5, "uids": [77]},
                     ("gunbound", "POST", "restaurar"): {"id": 5, "ranura": 1},          # ★ 11-dic (ranuras)
+                    ("gunbound", "POST", "horario"): {"activo": True},                  # ★ 15-dic (horario de bonos)
                     }.get((jid, metodo, ruta), {})
             qq = {"ref": GE._cupon_ref("MIOABCDEF12")} if (jid, ruta) == ("r2beat2013", "cupones/canjes") else None
             cod, d = pedir(JEFA, metodo, ruta, vale if metodo == "POST" else None, juego=jid, query=qq)
@@ -928,6 +929,43 @@ cod, _ = lr(MLR2, "POST", "bots", {"sala": 3, "cantidad": 1})
 ok(cod == 403 and len(VISTO) == n, "⟲ otro moderador de Love Ritmo sin «bots»: 403 y no viaja")
 cod, d = lr(MLR2, "GET", "conectados")
 ok(cod == 200 and sin_privados(d), "el moderador de Love Ritmo mira sin privados")
+
+print("· ★ 15-dic el HORARIO DE BONOS de Love Bit (la cuadrícula)")
+SEMANA = {d: [] for d in GE.C1_DIAS}
+HORARIO = {"activo": True, "tipos": {"exp": {"exp": 50, "beat": 0}, "golden": {"exp": 30, "beat": 30}},
+           "dias": dict(SEMANA, lunes=[[12, 14, "exp"], ["21:30", 24, "golden"]])}
+cod, _ = lr(MLR, "GET", "horario")
+ok(cod == 200 and VISTO[-1]["ruta"].split("?")[0] == "/interno/panel/horario", f"mirar el horario es de base ({cod})")
+n = len(VISTO)
+cod, _ = lr(MLR, "POST", "horario", HORARIO)
+ok(cod == 403 and len(VISTO) == n, f"⟲ sin el permiso «horario»: 403 y no viaja ({cod})")
+cod, d = callado(GE.poner_permisos, CO, P, JEFA, {"uid": MLR, "juego": "loveritmo",
+                                                  "acciones": ["moneda", "nivel", "apodo", "item/dar", "item/quitar", "bots", "horario"],
+                                                  "cupos_monedas": {"exp": 1000, "cash": 50}})
+ok(cod == 200 and "horario" in d["asignables_de"]["loveritmo"] and "horario" not in GE.ASIGNABLES_DE["r2beat"],
+   "la ADMIN se lo asigna (es del contrato; R2Beat sigue con «horario_bonus»)")
+cod, _ = lr(MLR, "POST", "horario", dict(HORARIO, colar=1, tipos={k: dict(v, nombre="x") for k, v in HORARIO["tipos"].items()}))
+_aud = P._propia().execute("SELECT accion, detalle FROM auditoria ORDER BY id DESC LIMIT 1").fetchone()
+ok(cod == 200 and ultimo_post()["ruta"] == "/interno/panel/horario" and ultimo_post()["cuerpo"] == HORARIO,
+   "con el permiso viaja REARMADO (sin el nombre ni campos colados; las medias horas, tal cual)")
+ok(_aud["accion"] == "gestión · horario" and _aud["detalle"] == "horario de bonos · activo · 4.5 h por semana · EXP/Beat: exp +50/+0 %, golden +30/+30 %",
+   f"la auditoría dice qué quedó ({_aud['detalle']})")
+cod, _ = lr(MLR, "POST", "horario", {"restablecer": True, "activo": False})
+_aud = P._propia().execute("SELECT accion, detalle FROM auditoria ORDER BY id DESC LIMIT 1").fetchone()
+ok(cod == 200 and ultimo_post()["cuerpo"] == {"restablecer": True} and "de fábrica" in _aud["detalle"], "volver al de fábrica viaja solo")
+cod, _ = lr(MLR, "POST", "horario", {"activo": False}, entorno="test")
+ok(cod == 200 and ultimo_post()["cuerpo"] == {"activo": False}, "apagarlo, en PRUEBA: sólo viaja `activo`")
+_faltan = {k: v for k, v in HORARIO["dias"].items() if k != "domingo"}
+for mal, que in (({}, "vacío"), ({"activo": 1}, "activo no booleano"), ({"restablecer": "si"}, "restablecer con texto"),
+                 ({"dias": _faltan}, "falta el domingo (quedaría sin bonos)"), ({"dias": dict(SEMANA, feriado=[])}, "un día que no existe"),
+                 ({"dias": dict(SEMANA, lunes=[[12, 25, "exp"]])}, "hora 25"), ({"dias": dict(SEMANA, lunes=[["9:30", 12, "exp"]])}, "hora mal escrita"),
+                 ({"dias": dict(SEMANA, lunes=[[True, 12, "exp"]])}, "hora booleana"), ({"dias": dict(SEMANA, lunes=[[1, 2]])}, "franja de dos"),
+                 ({"dias": dict(SEMANA, lunes=[[1, 2, "<b>"]])}, "tipo raro"), ({"dias": dict(SEMANA, lunes=[[1, 2, "exp"]] * 49)}, "49 franjas"),
+                 ({"tipos": {"exp": {"exp": -1, "beat": 0}}}, "porcentaje negativo"), ({"tipos": {"exp": {"exp": 50}}}, "falta un porcentaje"),
+                 ({"tipos": {"exp": 50}}, "tipo sin porcentajes"), ({"tipos": []}, "tipos no es un objeto")):
+    n = len(VISTO)
+    cod, _ = lr(JEFA, "POST", "horario", mal)
+    ok(cod == 400 and len(VISTO) == n, f"⟲ horario, {que}: 400 y no viaja ({cod})")
 
 print("12 · ★ 11-dic los permisos de GM DENTRO del juego (el server del juego pregunta)")
 callado(GE.poner_permisos, CO, P, JEFA, {"uid": MLR2, "juego": "loveritmo", "acciones": ["apodo"]})

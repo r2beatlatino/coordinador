@@ -63,6 +63,22 @@ estos campos, con su tipo; un cuerpo malo: 400 sin viajar). Cualquier respuesta 
 - Los rangos finos (nivel 1-99, 0-5 bots, el largo del apodo) los controla el juego y contesta su error; el
   Coordinador sólo exige el tipo (nivel ≥ 1, bots 0-99, precisión 0-100, días 1-3650, ranura 1-8).
 
+### ★ 15-dic · El horario de bonos (Love Bit)
+
+La pestaña **Horario de bonos** (en «Gestión»): la grilla de la semana, como «Eventos x2» de R2Beat. Aparece si el juego
+declara `horario`. Mirarla es de base; cambiarla pide el permiso asignable **«Cambiar el horario de bonos»** (`horario`).
+
+| método y ruta | qué devuelve / hace | acción |
+|---|---|---|
+| `GET horario` | `{"activo", "tipos": {"<id>": {"nombre", "exp", "beat"}}, "dias": {"lunes": [[desde, hasta, "<id>"]], …}, "maximos": {"exp", "beat"}, "de_fabrica", "por", "cuando", "ahora": null o {"tipo", "nombre", "exp", "beat", "hasta"}, "hora", "zona"}` | ver |
+| `POST horario {activo?, tipos?, dias?}` | guarda lo que venga y rige ya. Contesta `{"ok": true, …lo mismo que GET}`; 400 con el motivo si algo no vale | horario |
+| `POST horario {"restablecer": true}` | vuelve al de fábrica | horario |
+
+- Los tipos, sus nombres y sus topes los dice el juego: el panel no los tiene escritos. Las horas van enteras (`0` a `24`)
+  o en texto `"HH:MM"`.
+- El Coordinador rearma el cuerpo y exige **los siete días** en `dias` (en el juego, un día que falta queda sin bonos).
+  Que las franjas no se pisen y los topes los controla el juego.
+
 ### ★ 11-dic · Personajes del launcher (lo que pide el JUGADOR, no el equipo)
 
 El launcher no le habla a la puerta interna: le habla al Coordinador con la sesión del jugador (Bearer), y el
@@ -120,7 +136,7 @@ POST /juego/loveritmo/personajes/<id>/archivar?entorno=live|test   Authorization
 - `R2_PANEL_GESTION` = «`pase=contrato1:http://…/interno/panel`;…» (sin `contrato1:` = el panel viejo de R2Beat).
 - `gestion.py` tiene la lista cerrada de cada tipo, y los cupos por moneda (`moneda:<id>`) para los moderadores.
 - Lo asignable en un juego del contrato (`ASIGNABLES_DE["contrato1"]`): `moneda` (con cupo por moneda), `nivel`,
-  `apodo`, `item/dar`, `item/quitar` y `bots`. En «La red → Permisos» se ven sólo los que el juego declara (GunBound y
+  `apodo`, `item/dar`, `item/quitar`, `bots` y `horario`. En «La red → Permisos» se ven sólo los que el juego declara (GunBound y
   EDA: «moneda»). `borrar` es de `SOLO_ADMIN`: no se asigna. `nivel`, `apodo`, `bots` y la ropa no gastan cupo.
 
 ## Permisos de GM dentro del juego

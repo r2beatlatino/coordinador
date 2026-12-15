@@ -154,5 +154,50 @@ run(`
   await run(`(async () => { pedidos = []; globalThis.rr = await restaurarC(MM, 31, 2); })()`);
   ok(run(`!rr.ok && pedidos.length === 0`), '⟲ un moderador no restaura: no sale nada');
 
+  console.log('6 · ★ 15-dic: el HORARIO DE BONOS (la cuadrícula de Love Bit)');
+  run(`var CAP_H = Object.assign({}, CAP_LR, { acciones: CAP_LR.acciones.concat(['horario']) });
+       var ESTADO_H = () => ({ activo: true, tipos: { exp: { nombre: 'bono de <b>EXP</b>', exp: 50, beat: 0 }, beat: { nombre: 'bono de Beat', exp: 0, beat: 25 }, golden: { nombre: 'Golden Time', exp: 30, beat: 30 } },
+         dias: { lunes: [[12, 13, 'exp'], [13, 14, 'exp'], ['21:30', 23, 'golden']], martes: [], miercoles: [], jueves: [], viernes: [[19, 24, 'beat']], sabado: [], domingo: [] },
+         maximos: { exp: 300, beat: 150 }, de_fabrica: false, por: 'coordinador:ene', cuando: 1797300000, ahora: { tipo: 'golden', nombre: 'Golden Time', exp: 30, beat: 30, hasta: '23:00' }, hora: 'lunes 22:10', zona: 'hora de Perú (UTC-5)' });
+       pintarHorario = () => {};
+       var boton = (accion, ds) => ({ dataset: Object.assign({ accion }, ds || {}) });
+       var H = pagina('loveritmo', CAP_H, BASE.concat(['horario']), 'moderador'); H.tab = 'horario';`);
+  ok(run(`tabsJc(H).includes('horario') && esG('horario')`), 'la pestaña «Horario de bonos» está en Gestión');
+  ok(run(`!tabsJc(pagina('loveritmo', CAP_LR, BASE, 'admin')).includes('horario') && !tabsJc(pagina('gunbound', CAP_GB, BASE, 'admin')).includes('horario')`),
+    '⟲ un server que no declara «horario» (Love Bit viejo, GunBound): sin pestaña');
+  await run(`(async () => { S.jc = H; pedidos = []; proxima = { ok: true, status: 200, d: ESTADO_H() }; await cargarHorario(H); })()`);
+  ok(run(`pedidos.length === 1 && pedidos[0].ruta === 'gestion/loveritmo/live/horario' && !horSucio(H) && !hayCambios()`), 'lo lee por la puerta del contrato, y recién leído no hay cambios');
+  const gh = run(`cuerpoHorario(H)`);
+  ok((gh.match(/data-accion="g-hor-celda"/g) || []).length === 168 && (gh.match(/data-accion="g-hor-pincel"/g) || []).length === 4, '168 celdas, y un pincel por tipo más «Borrar»');
+  ok(/&lt;b&gt;EXP/.test(gh) && !/de <b>EXP/.test(gh) && /Cambiado por ene /.test(gh), '⟲ los nombres van escapados; «coordinador:» no se muestra');
+  ok(/data-d="lunes" data-h="21" aria-label="lunes 21:00: Golden Time \(21:30 a 22:00\)"/.test(gh) && (gh.match(/hb-media"/g) || []).length === 1, 'la media hora se ve rayada, con su horario');
+  ok(/<b>3,5 h<\/b> con más EXP · <b>6,5 h<\/b> con más Beat · <b>8,5 h<\/b>/.test(gh), 'las horas por semana (3,5 de EXP, 6,5 de Beat, 8,5 en total)');
+  run(`H.g.hor.pincel = 'beat'; accionHor(H, boton('g-hor-celda', { d: 'lunes', h: '13' }));`);
+  ok(run(`JSON.stringify(H.g.hor.B.dias.lunes) === '[[12,13,"exp"],[13,14,"beat"],["21:30",23,"golden"]]' && horSucio(H) && hayCambios()`),
+    'pintar una hora parte la franja, y NO redondea la media hora de las 21:30');
+  run(`accionHor(H, boton('g-hor-celda', { d: 'lunes', h: '13' }));`);
+  ok(run(`JSON.stringify(H.g.hor.B.dias.lunes) === '[[12,13,"exp"],["21:30",23,"golden"]]'`), 'tocar con el mismo pincel la borra');
+  run(`H.g.hor.pincel = 'exp'; accionHor(H, boton('g-hor-celda', { d: 'lunes', h: '13' }));`);
+  ok(run(`!horSucio(H)`), '⟲ volver a pintarla como estaba: otra vez sin cambios');
+  run(`H.g.hor.pincel = 'golden'; accionHor(H, boton('g-hor-celda', { d: 'lunes', h: '21' }));`);
+  ok(run(`JSON.stringify(H.g.hor.B.dias.lunes) === '[[12,14,"exp"],[21,23,"golden"]]'`), 'pintar una celda a medias con su mismo tipo la completa (no la borra)');
+  run(`cambioHor(H, { value: '999', dataset: { hor: 'pct', k: 'beat', c: 'beat' } }, true);`);
+  ok(run(`H.g.hor.B.tipos.beat.beat === 150`), '⟲ el porcentaje no pasa del tope que dice el juego (150)');
+  await run(`(async () => { proxima = { ok: true, status: 200, d: Object.assign(ESTADO_H(), { hora: 'lunes 22:11' }) }; await cargarHorario(H); })()`);
+  ok(run(`horSucio(H) && H.g.hor.B.tipos.beat.beat === 150 && H.g.hor.d.hora === 'lunes 22:11'`), '⟲ releer el server no pisa lo que se está pintando');
+  await run(`(async () => { pedidos = []; proxima = { ok: false, status: 400, d: { error: 'lunes: <i>dos</i> franjas' } }; accionHor(H, boton('g-hor-guardar')); await tic(); })()`);
+  ok(run(`JSON.stringify(pedidos[0].cuerpo) === JSON.stringify({ juego: 'loveritmo', entorno: 'live', ruta: 'horario', cuerpo: { activo: true, tipos: { exp: { exp: 50, beat: 0 }, beat: { exp: 0, beat: 150 }, golden: { exp: 30, beat: 30 } },
+        dias: { lunes: [[12, 14, 'exp'], [21, 23, 'golden']], martes: [], miercoles: [], jueves: [], viernes: [[19, 24, 'beat']], sabado: [], domingo: [] } } })`),
+    'guardar: {activo, tipos, dias} con los siete días, sin nombres');
+  ok(run(`horSucio(H) && /No se guardó/.test(cuerpoHorario(H)) && /&lt;i&gt;dos/.test(cuerpoHorario(H))`), '⟲ si el juego dice que no, se ve su motivo (escapado) y no se pierde lo pintado');
+  await run(`(async () => { proxima = (r, c) => ({ ok: true, status: 200, d: Object.assign(ESTADO_H(), { ok: true, dias: c.cuerpo.dias, tipos: c.cuerpo.tipos }) }); accionHor(H, boton('g-hor-guardar')); await tic(); })()`);
+  ok(run(`!horSucio(H) && H.g.hor.errG === null && !hayCambios()`), 'guardado: sin cambios pendientes');
+  await run(`(async () => { pedidos = []; proxima = { ok: true, status: 200, d: Object.assign(ESTADO_H(), { de_fabrica: true, por: null, cuando: null }) }; accionHor(H, boton('g-hor-fabrica')); await tic(); })()`);
+  ok(run(`JSON.stringify(pedidos[0].cuerpo.cuerpo) === '{"restablecer":true}' && /Rige el horario de fábrica/.test(cuerpoHorario(H))`), 'volver al de fábrica: {restablecer: true}');
+  await run(`(async () => { globalThis.HM = pagina('loveritmo', CAP_H, BASE, 'moderador'); HM.tab = 'horario'; proxima = { ok: true, status: 200, d: ESTADO_H() }; await cargarHorario(HM); pedidos = [];
+    HM.g.hor.pincel = 'exp'; accionHor(HM, boton('g-hor-celda', { d: 'martes', h: '3' })); accionHor(HM, boton('g-hor-guardar')); accionHor(HM, boton('g-hor-fabrica')); cambioHor(HM, { checked: false, dataset: { hor: 'activo' } }, true); await tic(); })()`);
+  ok(run(`pedidos.length === 0 && HM.g.hor.B.activo && HM.g.hor.B.dias.martes.length === 0 && !/g-hor-guardar|g-hor-pincel/.test(cuerpoHorario(HM)) && /asigna un ADMIN/.test(cuerpoHorario(HM)) && (cuerpoHorario(HM).match(/hb-c [^>]* disabled>/g) || []).length === 168`),
+    '⟲ un moderador sin el permiso lo mira, pero no pinta, ni guarda, ni lo apaga');
+
   console.log(`\n✔ probar_gestion_panel: ${controles} controles`);
 })().catch(e => { console.error(e); process.exit(1); });

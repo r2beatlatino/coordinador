@@ -81,6 +81,9 @@ ASIGNABLES = {
     #   anticipadas de ese juego. Antes venía con el juego asignado; ahora se asigna (el ADMIN lo tiene siempre). No es
     #   del servidor del juego: lo chequea `lanzamientos.decidir` con `puede_invitaciones`.
     "invitaciones": ("Aprobar o rechazar invitaciones anticipadas", None),
+    # ★ 15-dic (Love Bit, contrato1): el horario semanal de bonos de EXP y Beat. Mueve la economía de TODO el server,
+    #   como «horario_bonus» en R2Beat; es otra acción porque viaja por la puerta del contrato (`POST horario`).
+    "horario": ("Cambiar el horario de bonos (EXP y Beat de todo el server)", None),
 }
 # ★ 26-nov: acciones que NO se asignan: sólo un ADMIN (el permiso no existe para un moderador).
 SOLO_ADMIN = {"seguridad/ajustes": "Cambiar los interruptores de seguridad (topes por PC / IP, baneo por PC)",
@@ -110,7 +113,8 @@ ASIGNABLES_DE = {"r2beat": ("rcoin", "exp", "item/dar", "item/quitar", "apodo", 
                             "seguridad", "cupones", "gm_npc", "horario_bonus", "circulos", "circulo/imagen"),
                  # ★ 11-dic: lo que se asigna en un juego del contrato. El panel muestra sólo lo que CADA juego declara
                  #   en `capacidades.acciones` (GunBound y EDA, hoy sólo «moneda»; Love Ritmo, todo esto)
-                 "contrato1": ("moneda", "nivel", "apodo", "item/dar", "item/quitar", "bots", "invitaciones")}
+                 "contrato1": ("moneda", "nivel", "apodo", "item/dar", "item/quitar", "bots", "invitaciones",
+                               "horario")}
 _MONEDA_ID = re.compile(r"^[a-z0-9_]{1,20}$")
 CUPOS = ("rcoin", "exp")
 CUPO_MAX = 100_000_000
@@ -207,6 +211,9 @@ RUTAS_CONTRATO1 = [
     ("POST", r"item/dar", "item/dar"),           # {id, item_sn, dias?}
     ("POST", r"item/quitar", "item/quitar"),     # {id, uid}
     ("POST", r"ropa/poner", "item/dar"),         # {id, uids: [...]} — vestirlo con lo que ya tiene
+    # ★ 15-dic: el HORARIO DE BONOS (Love Bit, su `documentacion/PANEL.md`). Mirarlo es de BASE; el cuerpo: `_horario_c1`
+    ("GET", r"horario", "ver"),
+    ("POST", r"horario", "horario"),             # {activo?, tipos?, dias?} o {restablecer: true}
 ]
 _RUTAS_DE = {"r2beat": _RUTAS, "contrato1": [(m, re.compile(r"^" + p + r"$"), a) for m, p, a in RUTAS_CONTRATO1]}
 _SIN_PRIVADOS = frozenset({"ip", "ips", "login", "username", "misma_ip", "comparte_ip", "correo", "email", "geoip"})
@@ -852,7 +859,8 @@ def detalle_auditoria(url, ruta, cuerpo, quien, admin):
             return ("aviso «" + str(cuerpo.get("texto") or cuerpo.get("mensaje") or "")[:90] + "»")[:200]
         if ruta == "echar":
             return f"#{cuerpo.get('id')}" + (f" · motivo «{str(cuerpo.get('motivo'))[:80]}»" if cuerpo.get("motivo") else "")
-        if ruta in ("moneda", "nivel", "apodo", "cuerpo", "borrar", "restaurar", "bots", "item/dar", "item/quitar", "ropa/poner"):
+        if ruta in ("moneda", "nivel", "apodo", "cuerpo", "borrar", "restaurar", "bots", "item/dar", "item/quitar", "ropa/poner",
+                    "horario"):
             return _detalle_c1(url, ruta, cuerpo, quien, admin)          # ★ 11-dic: las del contrato (Love Ritmo)
         return ruta[:120]
     uid, sub = m.group(1), m.group(2)
@@ -983,9 +991,80 @@ def _id_c1(v):
     return v if isinstance(v, str) and _C1_TEXTO.match(v) else None
 
 
+# ★ 15-dic · el HORARIO DE BONOS del contrato. Las horas van enteras (0-24) o en texto «HH:MM»; los porcentajes, enteros.
+C1_DIAS = ("lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo")
+C1_FRANJAS_MAX = 48                                       # por día (una cada media hora)
+_C1_TIPO = re.compile(r"^[a-z0-9_]{1,20}$")
+_C1_HORA = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+def _hora_c1(v):
+    """12 → 12 · «12» → 12 · «12:30» → «12:30» · lo demás, None."""
+    if isinstance(v, str) and (_C1_HORA.match(v) or v == "24:00"):
+        return v
+    return _ent(v, 0, 24)
+
+
+def _horario_c1(c):
+    """El cuerpo de `POST horario`, rearmado. ⛔ `dias` exige LOS SIETE: en el juego un día que falta queda sin bonos, y
+    un pedido a medias borraría el resto de la semana sin decirlo. Que las franjas no se pisen lo controla el juego."""
+    mal = lambda t: (None, (400, {"error": t}))
+    if "restablecer" in c:
+        return ({"restablecer": True}, None) if c["restablecer"] is True else mal("restablecer: sólo «sí».")
+    out = {}
+    if "activo" in c:
+        if type(c["activo"]) is not bool:
+            return mal("Activo: sí o no.")
+        out["activo"] = c["activo"]
+    if "tipos" in c:
+        t = c["tipos"]
+        if not isinstance(t, dict) or not 1 <= len(t) <= 12 or any(not isinstance(k, str) or not _C1_TIPO.match(k) for k in t):
+            return mal("Los tipos de bono no son válidos.")
+        out["tipos"] = {}
+        for k, v in t.items():
+            pct = {x: _ent(v.get(x), 0, 1000) for x in ("exp", "beat")} if isinstance(v, dict) else {"exp": None}
+            if None in pct.values():
+                return mal("Los porcentajes tienen que ser números enteros, desde 0.")
+            out["tipos"][k] = pct
+    if "dias" in c:
+        d = c["dias"]
+        if not isinstance(d, dict) or set(d) != set(C1_DIAS):
+            return mal("El horario tiene que traer los siete días.")
+        out["dias"] = {}
+        for dia in C1_DIAS:
+            if not isinstance(d[dia], list) or len(d[dia]) > C1_FRANJAS_MAX:
+                return mal(f"Las franjas del {dia} no son válidas.")
+            out["dias"][dia] = []
+            for f in d[dia]:
+                if not isinstance(f, (list, tuple)) or len(f) != 3 or not isinstance(f[2], str) or not _C1_TIPO.match(f[2]):
+                    return mal(f"Una franja del {dia} está mal armada.")
+                a, b = _hora_c1(f[0]), _hora_c1(f[1])
+                if a is None or b is None:
+                    return mal(f"Una hora del {dia} no es válida.")
+                out["dias"][dia].append([a, b, f[2]])
+    return (out, None) if out else mal("Nada que cambiar en el horario.")
+
+
+def _horario_txt(c):
+    """La línea de la auditoría: «horario de bonos · activo · 41 h por semana · exp +50/+0 %, …»."""
+    if c.get("restablecer"):
+        return "horario de bonos · volvió al de fábrica"
+    partes = ["horario de bonos"]
+    if "activo" in c:
+        partes.append("activo" if c["activo"] else "APAGADO")
+    if "dias" in c:
+        m = lambda h: int(h[:2]) * 60 + int(h[3:]) if isinstance(h, str) else h * 60
+        partes.append(f"{sum(m(b) - m(a) for fs in c['dias'].values() for a, b, _t in fs) / 60:g} h por semana")
+    if "tipos" in c:
+        partes.append("EXP/Beat: " + ", ".join(f"{k} +{v['exp']}/+{v['beat']} %" for k, v in c["tipos"].items()))
+    return " · ".join(partes)[:200]
+
+
 def _cuerpo_c1(ruta, cuerpo):
     """-> (cuerpo limpio, None) o (None, (código, error)). Para las rutas que no están acá, (cuerpo, None) tal cual."""
     c = cuerpo if isinstance(cuerpo, dict) else {}
+    if ruta == "horario":
+        return _horario_c1(c)
     if ruta == "bots":
         sala, cant = _ent(c.get("sala"), 0, 10 ** 9), _ent(c.get("cantidad"), 0, 99)
         if sala is None:
@@ -1043,6 +1122,8 @@ def _cuerpo_c1(ruta, cuerpo):
 
 def _detalle_c1(url, ruta, c, quien, admin):
     """La línea de la auditoría de las acciones del contrato («Apodo» #7 · nivel → 30). El apodo se le pregunta al juego."""
+    if ruta == "horario":
+        return _horario_txt(c)
     if ruta == "bots":
         return (f"sala {c.get('sala')} · {c.get('cantidad')} bot(s)"
                 + (f" · precisión {c.get('precision')}" if c.get("precision") is not None else ""))
