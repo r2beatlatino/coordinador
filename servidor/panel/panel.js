@@ -803,8 +803,8 @@ function nombresDe(J, mes) {
   mes.dias.forEach(x => [...(x.premios || []), ...(x.si_no || [])].forEach(p => { if (p.item != null && p.nombre) J.nombres[p.item] = p.nombre; }));
 }
 const tabsC = J => [...(J.d.pagina_local ? ['pagina'] : []), ...(J.d.servidor ? ['asistencia', 'ruleta', 'lucky_star', ...(J.d.servidor.horario_bonus ? ['horario_bonus'] : []), 'tira'] : []), ...(J.d.lanzamiento ? ['lanzamiento'] : [])];
-const tabsJc = J => [...(J.g && J.g.ok ? ['resumen', 'personas', ...(tieneSeg(J) ? ['seguridad'] : []), ...(tieneCirc(J) ? ['circulos'] : []), ...(tieneCup(J) ? ['cupones'] : []), ...(tieneGmn(J) ? ['gmnpc'] : [])] : []), ...(J.t ? ['torneos'] : []), ...tabsC(J)];      // ★ fase C: la gestión, primero (★ y los torneos)
-const puedeJc = (J, k) => (k === 'resumen' || k === 'personas' || k === 'seguridad' || k === 'circulos' || k === 'cupones' || k === 'gmnpc' ? false : k === 'lanzamiento' ? !!J.d.es_admin : k === 'horario_bonus' ? hbPuede(J) : !!J.d.puede_editar);
+const tabsJc = J => [...(J.g && J.g.ok ? ['resumen', 'personas', ...(tieneSeg(J) ? ['seguridad'] : []), ...(tieneCirc(J) ? ['circulos'] : []), ...(tieneCup(J) ? ['cupones'] : []), ...(tieneGmn(J) ? ['gmnpc'] : []), ...(tieneHor(J) ? ['horario'] : [])] : []), ...(J.t ? ['torneos'] : []), ...tabsC(J)];      // ★ fase C: la gestión, primero (★ y los torneos)
+const puedeJc = (J, k) => (k === 'resumen' || k === 'personas' || k === 'seguridad' || k === 'circulos' || k === 'cupones' || k === 'gmnpc' || k === 'horario' ? false : k === 'lanzamiento' ? !!J.d.es_admin : k === 'horario_bonus' ? hbPuede(J) : !!J.d.puede_editar);
 const suciasJc = J => Object.keys(J.borr).filter(k => puedeJc(J, k) && ser(J.borr[k]) !== J.orig[k]);
 const juegoCat = jid => S.catalogo.find(x => x.id === jid) || S.juegos.find(x => x.id === jid) || { id: jid, nombre: jid, color: '' };
 const envTxt = env => ENV_TXT[env] || 'PROD';
@@ -896,7 +896,7 @@ function pintarAccJ() {
   const J = S.jc, tabs = $('#jcTabs'), acc = $('#jcAcc'); if (!J || !tabs) return;
   const sucias = suciasJc(J);
   $$('[data-accion="jc-pg-importar"], [data-accion="jc-pg-version"]').forEach(b => { b.disabled = !puedeJc(J, 'pagina') || J.publicando || sucias.includes('pagina'); });
-  const boton = k => `<button type="button" role="tab" id="jcTab-${k}" aria-controls="jcCuerpo" aria-selected="${J.tab === k}" tabindex="${J.tab === k ? 0 : -1}" data-accion="jc-tab" data-k="${k}">${ic(JC_TABS[k][1], 's14')}${JC_TABS[k][0]}${sucias.some(x => tabDe(x) === k) ? '<span class="lc-pt" title="Sin publicar"></span><span class="sr"> (sin publicar)</span>' : ''}</button>`;
+  const boton = k => `<button type="button" role="tab" id="jcTab-${k}" aria-controls="jcCuerpo" aria-selected="${J.tab === k}" tabindex="${J.tab === k ? 0 : -1}" data-accion="jc-tab" data-k="${k}">${ic(JC_TABS[k][1], 's14')}${JC_TABS[k][0]}${sucias.some(x => tabDe(x) === k) || (k === 'horario' && horSucio(J)) ? '<span class="lc-pt" title="Sin publicar"></span><span class="sr"> (sin publicar)</span>' : ''}</button>`;
   const tg = tabsJc(J).filter(esG), tc = tabsC(J);
   /* ★ fase C: dos grupos — Gestión | Launcher (el contenido dinámico) */
   tabs.innerHTML = (tg.length ? `<span class="jc-grupo" aria-hidden="true">Gestión</span>${tg.map(boton).join('')}${tc.length ? '<span class="jc-sep" aria-hidden="true"></span><span class="jc-grupo" aria-hidden="true">Launcher</span>' : ''}` : '') + tc.map(boton).join('');
@@ -917,9 +917,10 @@ function pintarCuerpoJ(foco) {
     return;
   }
   if (esG(J.tab)) {                                        // ★ fase C
-    c.innerHTML = J.tab === 'resumen' ? edTablero(J) : J.tab === 'seguridad' ? edSeguridad(J) : J.tab === 'circulos' ? edCirculos(J) : J.tab === 'cupones' ? edCupones(J) : J.tab === 'gmnpc' ? edGmNpc(J) : edPersonas(J);
+    c.innerHTML = J.tab === 'resumen' ? edTablero(J) : J.tab === 'seguridad' ? edSeguridad(J) : J.tab === 'circulos' ? edCirculos(J) : J.tab === 'cupones' ? edCupones(J) : J.tab === 'gmnpc' ? edGmNpc(J) : J.tab === 'horario' ? edHorarioC(J) : edPersonas(J);
     if (J.tab === 'cupones') { montarCupones(J); if (!J.g.cup || !J.g.cup.lt || Date.now() - J.g.cup.lt > 30000) cargarCupones(J); }      // ★ 27-nov
     if (J.tab === 'gmnpc' && (!J.g.gmn || !J.g.gmn.lt || Date.now() - J.g.gmn.lt > 30000)) cargarGmNpc(J);      // ★ 27-nov: GM NPC
+    if (J.tab === 'horario' && !horSucio(J) && Date.now() - horEstado(J).t > 30000) cargarHorario(J);      // ★ 15-dic: el horario de bonos
     if (J.tab === 'resumen') { pintarTableroCab(J); if (Date.now() - J.g.t > 10000) cargarTablero(J); }
     if (J.tab === 'seguridad' && (!J.g.seg || Date.now() - (J.g.seg.t || 0) > 15000)) cargarSeguridad(J);      // ★ 26-nov
     if (J.tab === 'circulos') {                              // ★ 11-dic: los círculos (la lista o la ficha de uno)
@@ -2268,7 +2269,7 @@ function elegirItem(id) {
    hacer lo dice `gestion/mios` (acciones y cupos): un botón que no puede usar se ve apagado, con «Lo asigna un ADMIN».
    ⛔ A un moderador el Coordinador le saca IP, login y «misma IP»: nada de esto se rompe si faltan.
    ══════════════════════════════════════════════════════════════════════════════════════════════ */
-const G_TABS = ['resumen', 'personas', 'seguridad', 'circulos', 'cupones', 'gmnpc'];
+const G_TABS = ['resumen', 'personas', 'seguridad', 'circulos', 'cupones', 'gmnpc', 'horario'];
 JC_TABS.resumen = ['Tablero', 'dash'];
 JC_TABS.personas = ['Personas', 'users'];
 const esG = k => G_TABS.includes(k);
@@ -3286,6 +3287,180 @@ document.addEventListener('change', e => {
 document.addEventListener('input', e => { if (e.target.id === 'gCircExp') { const F = S.jc && S.jc.g && fichaCircActual(S.jc); if (F) { F.expMano = e.target.value.replace(/\D/g, ''); if (F.plan) { F.plan = null; pintarCirculos(S.jc, '#gCircExp'); } } } });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'gCircQ') { e.preventDefault(); const b = $('[data-accion="g-circ-buscar"]'); if (b) b.click(); } });
 
+/* ══════════════ ★ 15-dic · el HORARIO DE BONOS (Love Bit, contrato1) — la grilla de «Eventos x2» con los bonos de este juego
+   ══════════════ Eñeños: «empieza con la cuadrícula usando "Eventos x2" como base». En el juego es `bonus_schedule.py`: EXP y
+   Beat suben solos, por franjas, en hora de Perú. Viaja por la puerta del contrato (GET / POST `horario`), no por el contenido
+   del launcher. Los tipos (EXP, Beat, Golden Time, fin de semana) y sus topes los dice EL JUEGO. Mirar es de BASE; cambiarlo,
+   con el permiso «horario». A diferencia de «Eventos x2», las medias horas no se redondean: pintar una hora toca sólo esa. ══ */
+JC_TABS.horario = ['Horario de bonos', 'clock'];
+const tieneHor = J => !!(J && J.g && J.g.ok && esC(J) && capC(J, 'horario'));
+const horPuede = J => puedeG(J, 'horario');
+const horEstado = J => (J.g.hor = J.g.hor || { d: null, B: null, orig: '', t: 0, err: null, errG: null, pincel: null, cargando: false, guardando: false });
+const horSucio = J => !!(J && J.g && J.g.hor && J.g.hor.B && horPuede(J) && ser(J.g.hor.B) !== J.g.hor.orig);
+const HOR_ID = /^[a-z0-9_]{1,20}$/;
+const HOR_VER = { exp: ['EXP', 'exp'], beat: ['Beat', 'beat'], golden: ['Golden', 'golden'], finde: ['Finde', 'ambos'] };      // id → texto corto, color
+const horCorto = (E, q) => (HOR_VER[q] || [String((E.d.tipos[q] || {}).nombre || q).slice(0, 8)])[0];
+const horColor = q => (HOR_VER[q] || ['', 'ambos'])[1];
+const horNombre = (E, q) => cap(String((E.d.tipos[q] || {}).nombre || q));
+const horHora = m => (m % 60 ? `${dos(Math.floor(m / 60))}:${dos(m % 60)}` : m / 60);      // 720 → 12 · 750 → «12:30»
+const horReloj = h => { const m = hbMin(h); return `${dos(Math.floor(m / 60))}:${dos(m % 60)}`; };
+/* franjas en minutos, en orden y con las pegadas del mismo tipo juntas: siempre la misma forma (así no hay «cambios» falsos) */
+function horUnir(fs) {
+  const out = [];
+  fs.slice().sort((x, y) => x[0] - y[0]).forEach(([a, b, q]) => {
+    const u = out[out.length - 1];
+    if (u && u[2] === q && u[1] === a) u[1] = b; else out.push([a, b, q]);
+  });
+  return out;
+}
+const horMin = fs => fs.map(([a, b, q]) => [hbMin(a), hbMin(b), q]);
+const horViaje = fs => horUnir(fs).map(([a, b, q]) => [horHora(a), horHora(b), q]);
+/* pinta (o borra, con q = '') UNA hora; lo que hay antes y después de esa hora queda como estaba */
+function horPintar(fs, h, q) {
+  const a = h * 60, b = a + 60, out = [];
+  horMin(fs).forEach(([x, y, t]) => {
+    if (y <= a || x >= b) { out.push([x, y, t]); return; }
+    if (x < a) out.push([x, a, t]);
+    if (y > b) out.push([b, y, t]);
+  });
+  if (q) out.push([a, b, q]);
+  return horViaje(out);
+}
+/* lo que se ve en la celda de esa hora: el tipo que más la ocupa, y si está a medias */
+function horCelda(fs, h) {
+  const a = h * 60, b = a + 60, hay = horMin(fs).filter(f => f[0] < b && f[1] > a).map(f => [Math.max(a, f[0]), Math.min(b, f[1]), f[2]]);
+  if (!hay.length) return { q: '', media: false, txt: '' };
+  const mayor = hay.reduce((m, f) => (f[1] - f[0] > m[1] - m[0] ? f : m));
+  return { q: mayor[2], media: mayor[1] - mayor[0] < 60, txt: hay.map(f => `${horReloj(horHora(f[0]))} a ${horReloj(horHora(f[1]))}`).join(' y ') };
+}
+function horHoras(B) {
+  const t = { exp: 0, beat: 0, algo: 0 };
+  HB_DIAS.forEach(([d]) => horMin(B.dias[d]).forEach(([a, b, q]) => {
+    const p = B.tipos[q] || {}, n = (b - a) / 60;
+    if (p.exp) t.exp += n; if (p.beat) t.beat += n; if (p.exp || p.beat) t.algo += n;
+  }));
+  return t;
+}
+const horNum = n => String(Math.round(n * 10) / 10).replace('.', ',');
+const horPct = p => [p.exp ? `EXP +${Number(p.exp)} %` : '', p.beat ? `Beat +${Number(p.beat)} %` : ''].filter(Boolean).join(' y ') || 'sin bono';
+/* lo que contestó el juego → el estado y el borrador (sólo los campos que viajan) */
+function horPoner(E, d) {
+  const tipos = {}, dias = {};
+  Object.keys(d.tipos || {}).filter(k => HOR_ID.test(k)).forEach(k => { tipos[k] = { exp: Number(d.tipos[k].exp) || 0, beat: Number(d.tipos[k].beat) || 0 }; });
+  HB_DIAS.forEach(([x]) => { dias[x] = horViaje(horMin((d.dias || {})[x] || [])); });
+  E.d = Object.assign({}, d, { tipos: d.tipos || {} });
+  E.B = { activo: d.activo !== false, tipos, dias };
+  E.orig = ser(E.B);
+  if (E.pincel === null || (E.pincel && !tipos[E.pincel])) E.pincel = Object.keys(tipos)[0] || '';
+}
+async function cargarHorario(J) {
+  const E = horEstado(J); if (E.cargando || E.guardando) return;
+  E.cargando = true;
+  const r = await api(gRuta(J, 'horario'));
+  E.cargando = false;
+  if (S.jc !== J) return;
+  E.t = Date.now();
+  E.err = r.ok ? null : errTxt(r);
+  if (r.ok && !E.guardando) {
+    if (horSucio(J)) { ['ahora', 'hora'].forEach(k => { E.d[k] = r.d[k]; }); return; }      // (no se pisa lo que está pintando)
+    horPoner(E, r.d);
+  }
+  pintarHorario(J);
+}
+function edHorarioC(J) { return `<div id="gHor" role="tabpanel" aria-labelledby="jcTab-horario">${cuerpoHorario(J)}</div>`; }
+function pintarHorario(J, foco) {
+  const c = $('#gHor'); if (!c || J.tab !== 'horario') return;
+  const y = window.scrollY, g = $('.hb-grilla', c), x = g ? g.scrollLeft : 0;
+  c.innerHTML = cuerpoHorario(J);
+  const g2 = $('.hb-grilla', c); if (g2) g2.scrollLeft = x;
+  window.scrollTo(0, y);
+  if (foco) { const f = $(foco); if (f) f.focus(); }
+}
+const horResumen = B => { const h = horHoras(B); return `Por semana: <b>${horNum(h.exp)} h</b> con más EXP · <b>${horNum(h.beat)} h</b> con más Beat · <b>${horNum(h.algo)} h</b> con algún bono${B.activo ? '' : ' · <b>APAGADO</b>: no corre ninguno'}`; };
+function cuerpoHorario(J) {
+  const E = horEstado(J), d = E.d, B = E.B;
+  if (!B) return E.err ? `<section class="caja" style="max-width:640px">${vacio('No se pudo leer el horario', E.err, '<button type="button" class="btn chico" data-accion="g-hor-recargar">Reintentar</button>')}</section>` : esqueleto('Leyendo el horario de bonos…');
+  const ro = !horPuede(J) || E.guardando, sucio = horSucio(J), max = d.maximos || {}, ids = Object.keys(B.tipos), a = d.ahora;
+  const origen = d.de_fabrica ? 'Rige el horario de fábrica.' : `Cambiado por ${quienTxt(d.por)}${d.cuando ? ` · ${fechaEpoch(Number(d.cuando))}` : ''}`;
+  const vivo = a ? `<div class="conclusion ok">${ic('check', 's20')}<div><b>Ahora corre: ${esc(cap(String(a.nombre || a.tipo)))}.</b> ${esc(horPct(a))}${a.hasta ? ` hasta las ${esc(a.hasta)}` : ''}.<small>En el juego es ${esc(d.hora || '')} (${esc(d.zona || 'hora de Perú')}).</small></div></div>`
+    : `<div class="conclusion mirar">${ic('clock', 's20')}<div><b>${d.activo === false ? 'Los bonos están apagados.' : 'Ahora no corre ningún bono.'}</b><small>En el juego es ${esc(d.hora || '')} (${esc(d.zona || 'hora de Perú')}).</small></div></div>`;
+  const pincel = (q, t) => `<button type="button" class="btn chico ${E.pincel === q ? '' : 'fantasma'} hb-p hb-${q ? horColor(q) : 'no'}" data-accion="g-hor-pincel" data-q="${esc(q)}" aria-pressed="${E.pincel === q}">${esc(t)}</button>`;
+  const num = (k, c, nom) => `<label class="jc-unid"><span>${nom} +</span><input type="number" class="lc-num" min="0" max="${Number(max[c]) || 1000}" step="1" inputmode="numeric" data-hor="pct" data-k="${esc(k)}" data-c="${c}" value="${B.tipos[k][c]}" aria-label="${esc(horNombre(E, k))}: % de ${nom}"${dis(ro)}><span>%</span></label>`;
+  const filas = Array.from({ length: 24 }, (_, h) => `<tr><th scope="row">${dos(h)}:00</th>${HB_DIAS.map(([dia, , nom]) => {
+    const c = horCelda(B.dias[dia], h), que = c.q ? horNombre(E, c.q) + (c.media ? ` (${c.txt})` : '') : 'sin bono';
+    return `<td><button type="button" class="hb-c hb-${c.q ? horColor(c.q) : 'no'}${c.media ? ' hb-media' : ''}" data-accion="g-hor-celda" data-d="${dia}" data-h="${h}" aria-label="${nom} ${dos(h)}:00: ${esc(que)}"${c.media ? ` title="${esc(c.txt)}"` : ''}${dis(ro)}>${c.q ? esc(horCorto(E, c.q)) : ''}</button></td>`;
+  }).join('')}</tr>`).join('');
+  const medias = HB_DIAS.some(([x]) => horMin(B.dias[x]).some(f => f[0] % 60 || f[1] % 60));
+  return `${vivo}<section class="caja" aria-labelledby="gHorTit"><div class="caja-cab"><h3 id="gHorTit">${ic('clock', 's16')}Horario de bonos</h3><span class="sub">${origen}</span></div>
+    <div class="caja-cuerpo">
+      <p class="jc-nota">${ic('info', 's14')} La EXP y el Beat suben <b>solos</b> en estas horas, para todos, en <b>${esc(d.zona || 'hora de Perú')}</b>. Cuenta la hora en que empieza la canción, y el juego avisa a los conectados cuando un bono empieza o termina.${horPuede(J) ? '' : ' <b>Para cambiarlo hace falta el permiso «Cambiar el horario de bonos», que asigna un ADMIN.</b>'}</p>
+      <div class="hb-barra"><label class="lc-check"><input type="checkbox" data-hor="activo"${B.activo ? ' checked' : ''}${dis(ro)}><span><b>Activo</b><span>Si se apaga, no corre ningún bono.</span></span></label></div>
+      <div class="hor-tipos">${ids.map(k => `<div class="hor-tipo"><span class="hor-m hb-${horColor(k)}" aria-hidden="true"></span><b>${esc(horNombre(E, k))}</b>${num(k, 'exp', 'EXP')}${num(k, 'beat', 'Beat')}</div>`).join('')}</div>
+      ${ro ? '' : `<div class="hb-barra"><span class="tenue">Pinte con:</span><span class="hb-pinceles" role="group" aria-label="Pincel">${ids.map(k => pincel(k, horNombre(E, k))).join('')}${pincel('', 'Borrar')}</span></div>`}
+      <p class="sub" id="gHorRes">${horResumen(B)}</p>
+      ${medias ? `<p class="jc-nota">${ic('info', 's14')} Las celdas rayadas tienen el bono sólo una parte de la hora (pase el mouse para ver cuál). Si las pinta, pasan a la hora entera; las demás no cambian.</p>` : ''}
+      <div class="hb-grilla"><table><tr><th scope="col">Hora</th>${HB_DIAS.map(([, c]) => `<th scope="col">${c}</th>`).join('')}</tr>${filas}</table></div>
+      ${horPuede(J) ? `<p class="accs hor-accs"><button type="button" class="btn prim" data-accion="g-hor-guardar"${sucio && !ro ? '' : ' disabled'}>${E.guardando ? '<span class="giro-btn" aria-hidden="true"></span>Guardando…' : `${ic('check', 's16')}Guardar en ${envTxt(J.env)}`}</button>
+        <button type="button" class="btn fantasma" data-accion="g-hor-deshacer"${sucio && !ro ? '' : ' disabled'}>Deshacer</button>
+        <button type="button" class="btn fantasma" data-accion="g-hor-fabrica"${ro || (d.de_fabrica && !sucio) ? ' disabled' : ''}>${ic('refresh', 's14')}Volver al de fábrica</button></p>` : ''}
+      <div aria-live="polite">${E.errG ? `<div class="conclusion raro" role="alert">${ic('alert', 's20')}<div><b>No se guardó.</b> ${E.errG}</div></div>` : ''}</div>
+    </div></section>`;
+}
+/* tras escribir un porcentaje: el resumen y los botones, sin rehacer la pantalla (si no, se pierde el clic en «Guardar») */
+function horRefrescar(J) {
+  const E = horEstado(J), s = horSucio(J), r = $('#gHorRes'); if (r) r.innerHTML = horResumen(E.B);
+  $$('[data-accion="g-hor-guardar"], [data-accion="g-hor-deshacer"]').forEach(b => { b.disabled = !s || E.guardando; });
+  $$('[data-accion="g-hor-fabrica"]').forEach(b => { b.disabled = E.guardando || !!(E.d.de_fabrica && !s); });
+  pintarAccJ();
+}
+async function guardarHorario(J, cuerpo, txt) {
+  const E = horEstado(J); if (E.guardando || !horPuede(J)) return;
+  E.guardando = true; E.errG = null; pintarHorario(J);
+  const r = await gPost(J, 'horario', cuerpo);
+  E.guardando = false;
+  if (S.jc !== J) return;
+  if (!r.ok) E.errG = errTxt(r);
+  else { horPoner(E, r.d); E.t = Date.now(); toast({ t: txt, sub: 'Rige ya, y quedó en la auditoría.', tipo: J.env === 'test' ? 'test' : 'ok' }); }
+  pintarHorario(J); pintarAccJ();
+}
+function accionHor(J, a) {
+  const k = a.dataset.accion, E = horEstado(J), B = E.B, donde = J.env === 'test' ? 'el servidor de prueba' : 'el servidor de los jugadores';
+  if (k === 'g-hor-recargar') { E.err = null; E.t = 0; pintarHorario(J); cargarHorario(J); return; }
+  if (!B || !horPuede(J) || E.guardando) return;
+  if (k === 'g-hor-pincel') { E.pincel = B.tipos[a.dataset.q] ? a.dataset.q : ''; pintarHorario(J, `[data-accion="g-hor-pincel"][data-q="${E.pincel}"]`); return; }
+  if (k === 'g-hor-celda') {
+    const d = a.dataset.d, h = Number(a.dataset.h); if (!B.dias[d] || !(h >= 0 && h < 24)) return;
+    const c = horCelda(B.dias[d], h);
+    B.dias[d] = horPintar(B.dias[d], h, c.q === E.pincel && !c.media ? '' : E.pincel);      // tocar con el mismo pincel la borra
+    E.errG = null;
+    pintarHorario(J, `[data-accion="g-hor-celda"][data-d="${d}"][data-h="${h}"]`); pintarAccJ(); return;
+  }
+  if (k === 'g-hor-deshacer') { horPoner(E, E.d); E.errG = null; pintarHorario(J); pintarAccJ(); return; }
+  if (k === 'g-hor-guardar') {
+    if (!horSucio(J)) return;
+    confirmar({ titulo: `¿Guardar el horario en ${envTxt(J.env)}?`, icono: 'clock', ok: 'Guardar', peligro: false,
+      txt: `Cambia la EXP y el Beat que ganan <b>todos</b> en ${donde}, ya mismo. ${horResumen(B)}.`,
+      alAceptar: () => guardarHorario(J, clon(B), 'Horario de bonos guardado') });
+    return;
+  }
+  if (k === 'g-hor-fabrica') confirmar({ titulo: '¿Volver al horario de fábrica?', icono: 'refresh', ok: 'Volver al de fábrica',
+    txt: `Se borra el horario guardado y rige el de fábrica, ya mismo, en ${donde}.`,
+    alAceptar: () => guardarHorario(J, { restablecer: true }, 'Horario de bonos: el de fábrica') });
+}
+function cambioHor(J, el, final) {
+  const E = horEstado(J), B = E.B, k = el.dataset.hor; if (!B || !horPuede(J) || E.guardando) return;
+  if (k === 'activo') { if (!final) return; B.activo = !!el.checked; E.errG = null; pintarHorario(J, '[data-hor="activo"]'); pintarAccJ(); return; }
+  const t = B.tipos[el.dataset.k], c = el.dataset.c; if (k !== 'pct' || !t || !(c === 'exp' || c === 'beat')) return;
+  if (el.value === '' && !final) return;
+  const tope = Number((E.d.maximos || {})[c]) || 1000, n = Math.max(0, Math.min(tope, Math.round(Number(el.value) || 0)));
+  if (final && String(n) !== el.value) el.value = n;
+  t[c] = n; horRefrescar(J);
+}
+['input', 'change'].forEach(ev => document.addEventListener(ev, e => {
+  const J = S.jc, t = e.target; if (!J || !J.g || J.tab !== 'horario' || !t.dataset || !t.dataset.hor) return;
+  cambioHor(J, t, ev === 'change');
+}));
+
 /* ══════════════ el TABLERO ══════════════ */
 let tabReloj = null;
 async function cargarTablero(J, auto) {
@@ -3510,7 +3685,7 @@ function capacidadesHtml(J) {
 }
 const ACC_C2 = [['nivel', 'star', 'Cambiar el nivel'], ['apodo', 'user', 'Cambiar el apodo'], ['cuerpo', 'user', 'Cambiar el cuerpo'],
   ['bots', 'bot', 'Poner o sacar bots en las salas'], ['item/dar', 'shirt', 'Dar ropa y elegir qué se pone'], ['item/quitar', 'x', 'Quitar ropa'],
-  ['borrar', 'box', 'Archivar un personaje y restaurarlo (no se pierde nada)']];
+  ['horario', 'clock', 'Cambiar el horario de bonos'], ['borrar', 'box', 'Archivar un personaje y restaurarlo (no se pierde nada)']];
 /* ══════════════ ★ 11-dic · las SALAS de un juego del contrato (Love Ritmo), con «Bots» por sala ══════════════ */
 function precisionTxt(p) {
   const l = (Array.isArray(p) ? p : p == null ? [] : [p]).map(Number).filter(Number.isFinite);
@@ -4834,6 +5009,7 @@ function accionG(a) {
   const J = S.jc; if (!J || !J.g) return;
   const k = a.dataset.accion;
   if (k.startsWith('g-circ-') && accionCirc(J, a)) return;      // ★ 11-dic: los círculos
+  if (k.startsWith('g-hor-')) return accionHor(J, a);            // ★ 15-dic: el horario de bonos (Love Bit)
   switch (k) {
     case 'g-recargar': cargarTablero(J); break;
     case 'g-seg-recargar': cargarSeguridad(J); break;                                            // ★ 26-nov: seguridad
@@ -5044,7 +5220,7 @@ async function pintarMisPermisos() {
   /* ★ contrato: los nombres de las monedas los dice cada juego */
   await Promise.all(js.filter((j, i) => rs[i].ok && rs[i].d.tipo === 'contrato1' && (rs[i].d.acciones || []).includes('moneda')).map(capDeJuego));
   if (!$('#misPermisosG')) return;
-  const nom = { rcoin: 'Rcoin', exp: 'EXP', 'item/dar': 'dar ítems', 'item/quitar': 'quitar ítems', apodo: 'cambiar apodos', licencia: 'cambiar la licencia', gorila: 'monedas gorila', chat: 'leer el chat guardado', moneda: 'dar o quitar monedas', torneos: 'manejar los torneos', nivel: 'cambiar el nivel', bots: 'poner bots en las salas' };
+  const nom = { rcoin: 'Rcoin', exp: 'EXP', 'item/dar': 'dar ítems', 'item/quitar': 'quitar ítems', apodo: 'cambiar apodos', licencia: 'cambiar la licencia', gorila: 'monedas gorila', chat: 'leer el chat guardado', moneda: 'dar o quitar monedas', torneos: 'manejar los torneos', nivel: 'cambiar el nivel', bots: 'poner bots en las salas', horario: 'cambiar el horario de bonos' };
   c.innerHTML = js.map((j, i) => { const r = rs[i]; if (!r.ok || !r.d.gestionable) return '';
     const ex = r.d.acciones.filter(a => nom[a]), cu = r.d.cupos || {}, contrato = r.d.tipo === 'contrato1';
     const cupoTxt = a => (a === 'moneda' ? (ms => (ms.length ? ` (le quedan ${ms.join('; ')})` : ' (sin cupo todavía)'))(Object.keys(cu).filter(k => k.startsWith('moneda:') && cu[k].cupo).map(k => `${esc(nomMonedaJuego(j, k.slice(7)))}: ${miles(cu[k].queda)} de ${miles(cu[k].cupo)}`))
@@ -5651,7 +5827,7 @@ document.addEventListener('change', e => { if (e.target.dataset && e.target.data
 setInterval(() => { const J = S.jc; if (J && J.t && J.tab === 'torneos' && !capas.innerHTML && document.visibilityState === 'visible') cargarTorneos(J, true); }, 20000);
 
 /* ══════════════ salir con cambios sin publicar ══════════════ */
-const hayCambios = () => !!((S.jc && suciasJc(S.jc).length) || novSucio());
+const hayCambios = () => !!((S.jc && (suciasJc(S.jc).length || horSucio(S.jc))) || novSucio());
 function mismaPagina(h) {
   if (S.jc) { const b = `#/j/${S.jc.jid}/${S.jc.env}`; return h === b || h.startsWith(b + '/'); }
   if (S.nov) return h === '#/novedades';
