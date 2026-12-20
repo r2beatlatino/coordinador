@@ -16,6 +16,9 @@
 #   el launcher (desde 3.0.55) aplica el parche de música plana: un launcher anterior ignora el campo y quedaría mudo,
 #   así que se usa recién cuando los launchers estén al día, y primero solo en prueba.
 #   Se niega si la carpeta no coincide: con plana, todo .snb de Sound/BKG tiene que empezar con OggS; con cifrada, ninguno.
+#   ★ 20-dic LOVERITMO_TIENDA=beat|cash: con «beat» el launcher aplica Sin Cash (LoveRitmo documentacion/SIN_CASH.md): los
+#   objetos de Cash se ven y se compran en Beat. Sólo donde el SERVIDOR ya cobra en Beat (develop; prod cuando lo tenga).
+#   Sin la variable, la lista sale sin el campo (el launcher la toma como cash).
 #   No toca ningún server ni contenedor: sólo escribe el contenido de la lista.
 set -euo pipefail
 ENS=/opt/enenos
@@ -24,6 +27,8 @@ VERSION="${1:-${LOVERITMO_VERSION:-2026.12.11}}"
 CASA="https://ensayo.xn--eeos-gqab.link"
 MUSICA="${LOVERITMO_MUSICA:-}"
 case "$MUSICA" in ""|cifrada|plana) ;; *) echo "⛔ LOVERITMO_MUSICA tiene que ser cifrada o plana (o no estar): $MUSICA"; exit 1;; esac
+TIENDA="${LOVERITMO_TIENDA:-}"
+case "$TIENDA" in ""|cash|beat) ;; *) echo "⛔ LOVERITMO_TIENDA tiene que ser cash o beat (o no estar): $TIENDA"; exit 1;; esac
 if [ "${PRUEBA:-0}" = "1" ]; then
     SERVIDOR="${LOVERITMO_SERVIDOR:-185.147.157.33:17101}"; AUD=loveritmo-prueba; NOMBRE=prueba
 else
@@ -36,9 +41,9 @@ log() { echo "$(date '+%F %T') [loveritmo-lista] $*"; }
 
 [ -d "$CLIENTE" ] || { log "⛔ no está $CLIENTE"; exit 1; }
 mkdir -p "$TRAB"
-python3 - "$CLIENTE" "$VERSION" "$BASE" "$SERVIDOR" "$CASA/$AUD/canje" "$TRAB/manifest-$VERSION.json" "$MUSICA" > "$TRAB/$NOMBRE.json.armando" <<'PY'
+python3 - "$CLIENTE" "$VERSION" "$BASE" "$SERVIDOR" "$CASA/$AUD/canje" "$TRAB/manifest-$VERSION.json" "$MUSICA" "$TIENDA" > "$TRAB/$NOMBRE.json.armando" <<'PY'
 import hashlib, ipaddress, json, os, re, sys
-cliente, version, base, servidor, canje, cache, musica = sys.argv[1:8]
+cliente, version, base, servidor, canje, cache, musica, tienda = sys.argv[1:9]
 if musica:
     # 4 bytes por archivo: atrapa una lista que no coincide con su carpeta (un launcher nuevo con la carpeta cifrada
     # aplicaria el parche y no sonaria nada; uno con la carpeta plana sin el parche, tampoco).
@@ -80,6 +85,8 @@ lista = {"juego": "loveritmo", "version": version, "base": base, "servidor": ser
          "files": files}
 if musica:
     lista["musica"] = musica
+if tienda:
+    lista["tienda"] = tienda
 print(json.dumps(lista, ensure_ascii=False))
 PY
 # (recien con la lista entera: si algo se niega, la anterior queda como estaba)
