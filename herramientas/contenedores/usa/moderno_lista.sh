@@ -35,9 +35,15 @@ log() { echo "$(date '+%F %T') [moderno-lista] $*"; }
 
 [ -f "$MAN" ] || { log "⛔ no está $MAN"; exit 1; }
 mkdir -p "$TRAB"
-python3 - "$MAN" "$REL" "$VERSION" "$BASE" "$SERVIDOR" > "$TRAB/$NOMBRE.json" <<'PY'
+# ★ 19-dic MODERNO_EXTRA: campos de más para el launcher 3.0.53+ (el cliente XYX: carpeta, carpeta_anterior,
+#   borrar_anterior, argumentos, hueco_host), como JSON. Sin la variable, la lista sale igual que antes.
+python3 - "$MAN" "$REL" "$VERSION" "$BASE" "$SERVIDOR" "${MODERNO_EXTRA:-}" > "$TRAB/$NOMBRE.json" <<'PY'
 import json, re, sys
-man, rel, version, base, servidor = sys.argv[1:6]
+man, rel, version, base, servidor, extra = sys.argv[1:7]
+extra = json.loads(extra) if extra.strip() else {}
+PERMITIDOS = {"carpeta", "carpeta_anterior", "borrar_anterior", "argumentos", "hueco_host"}
+if set(extra) - PERMITIDOS:
+    sys.exit(f"⛔ MODERNO_EXTRA trae campos que el launcher no conoce: {sorted(set(extra) - PERMITIDOS)}")
 m = json.load(open(man, encoding="utf-8"))
 if m.get("version") != rel:
     sys.exit(f"⛔ el manifest dice {m.get('version')!r}, no {rel!r}")
@@ -46,14 +52,25 @@ if not re.fullmatch(r"[0-9]{1,8}(\.[0-9]{1,8}){0,7}", version):
 host, _, puerto = servidor.rpartition(":")
 if not host or not puerto.isdigit():
     sys.exit(f"⛔ servidor inválido: {servidor!r} (tiene que ser host:puerto)")
-if len(host) > 29 - len(puerto):
+if len(host) > (int(extra["hueco_host"]) if extra.get("hueco_host") else 29 - len(puerto)):
     sys.exit(f"⛔ el host {host!r} ({len(host)}) no entra en el exe: máximo {29 - len(puerto)} con el puerto {puerto}")
 files = [{"path": f["path"], "md5": f["md5"], "size": f["size"]} for f in m["files"]]
-for f in files:
+# ★ 24-dic: `borrar.json` junto al manifest (opcional) = lo que traía la versión anterior y ésta ya no, sólo de n2mods/. El
+#   launcher (3.0.59) quita solo lo que instaló; esto es la reserva para quien abrió la versión nueva con uno de antes.
+import os
+borrar, p_borrar = [], os.path.join(os.path.dirname(man), "borrar.json")
+if os.path.isfile(p_borrar):
+    borrar = [{"path": f["path"], "md5": f["md5"], "size": f["size"]} for f in json.load(open(p_borrar, encoding="utf-8"))]
+    trae = {f["path"].lower() for f in files}
+    malos = [f["path"] for f in borrar if not f["path"].startswith("n2mods/") or f["path"].lower() in trae]
+    if malos:
+        sys.exit(f"⛔ borrar.json nombra algo de afuera de n2mods/ o que esta versión SÍ trae: {malos[:3]}")
+for f in files + borrar:
     if not re.fullmatch(r"[A-Za-z0-9_.\- /]+", f["path"]) or ".." in f["path"].split("/"):
         sys.exit(f"⛔ ruta que el launcher no acepta: {f['path']!r}")
 print(json.dumps({"juego": "r2beat-moderno", "version": version, "release": rel, "base": base, "servidor": servidor,
-                  "exe": "Game.exe", "del_usuario": ["Config.ini", "r2beat.ini", "r2beat_estado.ini"], "files": files},
+                  "exe": "Game.exe", "del_usuario": ["Config.ini", "r2beat.ini", "r2beat_estado.ini", "n2mods/n2mods.ini"], "files": files,
+                  **({"borrar": borrar} if borrar else {}), **extra},
                  ensure_ascii=False))
 PY
 chmod 644 "$TRAB/$NOMBRE.json"
