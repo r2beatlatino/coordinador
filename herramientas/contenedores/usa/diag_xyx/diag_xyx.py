@@ -9,8 +9,8 @@
 SÓLO LEE. No reinicia ni cambia nada, y no toca cuentas, claves, el .env ni ningún otro juego. Lo corre root por
 sudo desde diag_xyx_entrada.sh, que es lo ÚNICO que puede ejecutar la llave de SSH (ver instalar.sh).
 
-Qué se tapa: el chat, las claves de sala, los avisos del panel, los correos electrónicos, las IP (`<ip-1>`, distinta por
-paquete), los textos largos con forma de ficha, y el contenido de los paquetes que llevan texto. En prod, además, todo
+Qué se tapa: el chat, las claves de sala, los avisos del panel, los correos electrónicos, la primera mitad de
+cada IP (`x.x.112.113`: así la pidió Eñeños, para distinguir jugadores), los textos largos con forma de ficha, y el contenido de los paquetes que llevan texto. En prod, además, todo
 paquete que no esté en PIDE_NUMERICO. Los apodos y los usn se ven: hacen falta para seguir un caso.
 
 ⚠ La carpeta de registros la escribe el CONTENEDOR (código del repo): se abre sin seguir enlaces, para que un enlace
@@ -63,13 +63,15 @@ class Tapar:
     """Limpia una línea. `prod` = más estricto."""
 
     def __init__(self, prod):
-        self.prod, self.ips = prod, {}
+        self.prod = prod
 
     def _ip(self, m):
         ip = m.group(0)
         if ip in ("0.0.0.0", "127.0.0.1"):
             return ip
-        return "<ip-%d>" % self.ips.setdefault(ip, len(self.ips) + 1)
+        if ":" in ip:
+            return "x:x:" + ":".join(ip.split(":")[-2:])
+        return "x.x." + ".".join(ip.split(".")[2:])
 
     def general(self, t):
         t = R_CORREO.sub("<correo>", t)
@@ -245,7 +247,7 @@ def paquete(nombre, horas):
             "  actualizar.log  cada vez que el server cambió de versión, o por qué no pudo",
             "  armado.log      los últimos armados de la imagen",
             "  commits.txt     los últimos 30 commits de la rama", "",
-            "`<tapado>`, `<texto>`, `<ip-N>` = se quitó a propósito (chat, claves, IP, datos personales)."],
+            "`<tapado>`, `<texto>` = se quitó a propósito (chat, claves, datos personales). De las IP van sólo los dos últimos números: `x.x.112.113`."],
         "errores.txt": errores(reg + con) or ["(ninguno)"],
         "server.log": reg or ["(nada en estas horas)"],
         "consola.log": con or ["(nada)"],
