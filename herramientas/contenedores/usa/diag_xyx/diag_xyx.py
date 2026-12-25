@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 """diag_xyx.py: lo que puede ver del Eñeñosbit 2027 quien investiga una falla, sin entrar al VPS.
 
+    (nada) o guia                     la guía (GUIA.md): es el saludo al entrar
     estado   prueba|prod              cómo está: versión, salud, reinicios, memoria, errores de 24 h (texto)
     jugadores prueba|prod             quién entró en 7 días, y quién comparte IP con quién (texto)
     ultimas  prueba|prod [líneas]     lo último del registro (texto; 1..5000, sin nada 200)
@@ -379,6 +380,7 @@ def paquete(nombre, horas):
 
 
 AYUDA = """Diagnóstico del Eñeñosbit 2027 (sólo lectura). Órdenes:
+  guia                                       la guía completa (también si se entra sin pedir nada)
   estado    prueba|prod
   jugadores prueba|prod
   ultimas prueba|prod [líneas 1..5000, sin nada 200]
@@ -386,8 +388,19 @@ AYUDA = """Diagnóstico del Eñeñosbit 2027 (sólo lectura). Órdenes:
 """
 
 
+def guia():
+    try:
+        with open(os.path.join(os.path.dirname(os.path.realpath(__file__)), "GUIA.md"), encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return AYUDA
+
+
 def main(a):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if a in ([], ["guia"]):
+        print(guia())
+        return 0
     orden, nombre = (a + ["", ""])[:2]
     if orden not in ("estado", "jugadores", "ultimas", "paquete") or nombre not in ENTORNOS or len(a) > 3:
         sys.stderr.write(AYUDA)
@@ -410,6 +423,7 @@ def main(a):
     ahora = datetime.datetime.now(UTC)
     if orden == "estado":
         print("\n".join(estado(nombre, tapar)))
+        print("\n★ Guía al día: orden `guia`. Órdenes: estado · jugadores (nick y quién comparte IP) · ultimas · paquete")
         er = errores(list(lineas(ENTORNOS[nombre], nombre == "prod", ahora - datetime.timedelta(hours=24), tapar)) + consola(ENTORNOS[nombre], 24, tapar))
         print("\nerrores de las últimas 24 h (agrupados):\n" + ("\n".join(er[:40]) or "  ninguno"))
         print("\núltimas actualizaciones:\n" + "\n".join(cola("%s/xyx_%s/actualizar.log" % (BASE, nombre), 6, tapar)))

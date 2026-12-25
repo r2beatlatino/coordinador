@@ -12,6 +12,8 @@ U=enenosbit-diag; D=/opt/enenos/diag_xyx
 printf '%s\n' "$LLAVE" | ssh-keygen -lf - >/dev/null || { echo "esa llave no se entiende"; exit 1; }
 install -d -o root -g root -m 755 "$D"
 [ "$AQUI" = "$D" ] || install -o root -g root -m 755 "$AQUI"/{diag_xyx.py,diag_xyx_entrada.sh,instalar.sh} "$D/"
+# GUIA.md (el saludo) no va en esta repo, que es pública: si está al lado, se instala
+[ "$AQUI" = "$D" ] || [ ! -f "$AQUI/GUIA.md" ] || install -o root -g root -m 644 "$AQUI/GUIA.md" "$D/"
 # la clave de las marcas de IP: una sola vez (si cambia, las marcas viejas dejan de coincidir con las nuevas)
 [ -s "$D/clave_ip" ] || ( umask 077; head -c 32 /dev/urandom | base64 -w0 > "$D/clave_ip" )
 chown root:root "$D/clave_ip"; chmod 600 "$D/clave_ip"
