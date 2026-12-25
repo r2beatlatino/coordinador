@@ -3,28 +3,34 @@
 """diag_xyx.py: lo que puede ver del Eñeñosbit 2027 quien investiga una falla, sin entrar al VPS.
 
     estado   prueba|prod              cómo está: versión, salud, reinicios, memoria, errores de 24 h (texto)
+    jugadores prueba|prod             quién entró en 7 días, y quién comparte IP con quién (texto)
     ultimas  prueba|prod [líneas]     lo último del registro (texto; 1..5000, sin nada 200)
     paquete  prueba|prod [horas]      un .tgz por la salida (1..168, sin nada 24)
 
-SÓLO LEE. No reinicia ni cambia nada, y no toca cuentas, claves, el .env ni ningún otro juego. Lo corre root por
+SÓLO LEE. No reinicia ni cambia nada, y no toca claves, el .env ni ningún otro juego. De las cuentas lee una sola cosa:
+qué apodo tiene cada usn. Lo corre root por
 sudo desde diag_xyx_entrada.sh, que es lo ÚNICO que puede ejecutar la llave de SSH (ver instalar.sh).
 
 Qué se tapa: el chat, las claves de sala, los avisos del panel, los correos electrónicos, la primera mitad de
-cada IP (`x.x.112.113`: así la pidió Eñeños, para distinguir jugadores), los textos largos con forma de ficha, y el contenido de los paquetes que llevan texto. En prod, además, todo
-paquete que no esté en PIDE_NUMERICO. Los apodos y los usn se ven: hacen falta para seguir un caso.
+cada IP, los textos largos con forma de ficha, y el contenido de los paquetes que llevan texto. En prod, además, todo
+paquete que no esté en PIDE_NUMERICO. Los apodos y los usn se ven (`u2000019(Apodo)`): hacen falta para seguir un caso.
+
+Las IP (así las pidió Eñeños, 25-dic): `x.x.112.113~k7f2q`. Los dos últimos números y una marca de la IP ENTERA: misma
+marca = misma IP, otra marca = otra IP. La marca lleva una clave que sólo lee root (clave_ip): sin ella, probando las
+65.536 mitades que faltan, se sacaría la IP.
 
 ⚠ La carpeta de registros la escribe el CONTENEDOR (código del repo): se abre sin seguir enlaces, para que un enlace
 puesto ahí no haga leer a root otro archivo del VPS.
 """
-import collections, datetime, fcntl, io, json, os, re, stat, subprocess, sys, tarfile
+import base64, collections, datetime, fcntl, hashlib, hmac, io, json, os, re, stat, subprocess, sys, tarfile
 
 os.environ["PATH"] = "/usr/sbin:/usr/bin:/sbin:/bin"
 UTC = datetime.timezone.utc
 BASE = "/opt/enenos"
 VOL = "/var/lib/docker/volumes/%s/_data"
 ENTORNOS = {
-    "prueba": dict(c="enenos-r2beat-xyx-prueba-1", vol="enenos_xyx_prueba_datos", rama="develop"),
-    "prod": dict(c="enenos-r2beat-xyx-1", vol="enenos_xyx_datos", rama="main"),
+    "prueba": dict(c="enenos-r2beat-xyx-prueba-1", vol="enenos_xyx_prueba_datos", rama="develop", puerto=38405),
+    "prod": dict(c="enenos-r2beat-xyx-1", vol="enenos_xyx_datos", rama="main", puerto=28005),
 }
 VARIABLES = ("PUERTOS", "PUERTO_JUEGO", "PANEL_ENTORNO", "PYTHON_VERSION")
 TOPE_BYTES = 80 << 20            # de registros leídos por pedido
@@ -48,6 +54,8 @@ R_CITA_TODA = re.compile(r"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*\"""")
 R_METODO = re.compile(rb"[A-Za-z]\w{2,30}(?:\.[A-Za-z]\w{1,40}){1,2}")
 R_LEGIBLE = re.compile(rb"[A-Za-z0-9 ]{5,}|[\x80-\xff]{6,}")
 R_ERROR = re.compile(r"⛔|Traceback|Error\b|error |Exception|no pude|FALLO|INVALID")
+R_USN = re.compile(r"\b(u|usn ?=? ?)(\d{6,9})\b(?!\()")
+R_ENTRA = re.compile(r"entra al juego el usn (\d+)")
 LOCAL = "desde ('127.0.0.1'"
 
 
@@ -59,19 +67,73 @@ def correr(*a, junto=False):
         return "(no se pudo: %s)" % type(e).__name__
 
 
+def clave_ip():
+    try:
+        with open(os.path.join(os.path.dirname(os.path.realpath(__file__)), "clave_ip"), "rb") as f:
+            k = f.read().strip()
+        if len(k) >= 32:
+            return k
+    except OSError:
+        pass
+    return os.urandom(32)                                                 # sin el archivo: marcas que valen sólo para este pedido
+
+
+CLAVE_IP = clave_ip()
+
+
+def abrir_en_volumen(ent, carpeta):
+    """La carpeta del volumen, sin seguir enlaces (la escribe el contenedor)."""
+    raiz = os.open(VOL % ent["vol"], os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        return os.open(carpeta, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=raiz)
+    finally:
+        os.close(raiz)
+
+
+def apodos(ent):
+    """{usn: apodo}. Es lo ÚNICO que se toma del archivo de cuentas."""
+    try:
+        d = abrir_en_volumen(ent, "cuentas")
+        try:
+            with os.fdopen(os.open("cuenta.json", os.O_RDONLY | os.O_NOFOLLOW, dir_fd=d), encoding="utf-8") as f:
+                cs = json.load(f).get("cuentas") or {}
+        finally:
+            os.close(d)
+        out = {}
+        for c in (cs.values() if isinstance(cs, dict) else []):
+            n = str((c.get("personaje") or {}).get("nick") or c["cuenta"].get("nick") or "")
+            n = "".join(x for x in n if x.isprintable() and x not in "()|")[:20].strip()
+            if n:
+                out[int(c["cuenta"]["usn"])] = n
+        return out
+    except Exception:                                                     # noqa: BLE001 — sin apodos, el resto igual sirve
+        return {}
+
+
 class Tapar:
     """Limpia una línea. `prod` = más estricto."""
 
-    def __init__(self, prod):
-        self.prod = prod
+    def __init__(self, prod, nicks=None):
+        self.prod, self.nicks = prod, nicks or {}
+
+    def nick(self, usn):
+        return self.nicks.get(int(usn), "sin apodo")
+
+    def _usn(self, m):
+        n = self.nicks.get(int(m.group(2)))
+        return m.group(0) + ("(%s)" % n if n else "")
 
     def _ip(self, m):
-        ip = m.group(0)
+        return self.ip(m.group(0))
+
+    @staticmethod
+    def ip(ip):
         if ip in ("0.0.0.0", "127.0.0.1"):
             return ip
+        marca = base64.b32encode(hmac.new(CLAVE_IP, ip.lower().encode(), hashlib.sha256).digest())[:5].decode().lower()
         if ":" in ip:
-            return "x:x:" + ":".join(ip.split(":")[-2:])
-        return "x.x." + ".".join(ip.split(".")[2:])
+            return "x:x:" + ":".join(ip.split(":")[-2:]) + "~" + marca
+        return "x.x." + ".".join(ip.split(".")[2:]) + "~" + marca
 
     def general(self, t):
         t = R_CORREO.sub("<correo>", t)
@@ -96,7 +158,9 @@ class Tapar:
         return cab + " " + resto
 
     def registro(self, t):
-        t = t[:4000]
+        return R_USN.sub(self._usn, self._registro(t[:4000]))
+
+    def _registro(self, t):
         m = R_PIDE.match(t)
         if m:
             return self.general(self._pide(m))
@@ -123,11 +187,7 @@ class Tapar:
 
 def registros(ent, desde):
     """(hora UTC, línea cruda) de los registros del volumen desde `desde`, en orden. Un archivo por arranque."""
-    raiz = os.open(VOL % ent["vol"], os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        d = os.open("registros", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=raiz)
-    finally:
-        os.close(raiz)
+    d = abrir_en_volumen(ent, "registros")
     try:
         arch = []
         for n in os.listdir(d):
@@ -164,9 +224,59 @@ def registros(ent, desde):
         os.close(d)
 
 
+class Entradas:
+    """De qué IP entró cada usn. El registro no numera las conexiones: se toma la que se abrió en el puerto del juego en
+    los 15 s de antes, y SÓLO si no hay dudas (si había dos de IP distintas a la vez, no se dice ninguna)."""
+
+    def __init__(self, ent):
+        self.r = re.compile(r"CONEXION al %d desde \('([^']+)'" % ent["puerto"])
+        self.pend = []
+
+    def ver(self, hora, t):
+        """-> (usn, ip | None) si la línea es una entrada al juego; si no, None."""
+        m = self.r.match(t)
+        if m:
+            self.pend.append((hora, m.group(1)))
+            return None
+        m = R_ENTRA.search(t)
+        if not m:
+            return None
+        self.pend = [p for p in self.pend if (hora - p[0]).total_seconds() < 15]
+        ips = {p[1] for p in self.pend}
+        if len(ips) == 1:
+            self.pend.pop(0)
+        return int(m.group(1)), (ips.pop() if len(ips) == 1 else None)
+
+
+def jugadores(ent, tapar):
+    """Quién entró en los últimos 7 días: apodo, usn, IP y con quién la comparte."""
+    e, quien, de_ip = Entradas(ent), {}, collections.defaultdict(set)
+    for hora, t, nueva in registros(ent, datetime.datetime.now(UTC) - datetime.timedelta(days=7)):
+        r = e.ver(hora, t) if nueva else None
+        if r:
+            q = quien.setdefault(r[0], {"n": 0, "ips": {}})
+            q["n"], q["u"] = q["n"] + 1, hora
+            if r[1]:
+                q["ips"][r[1]] = hora
+                de_ip[r[1]].add(r[0])
+    s = ["Jugadores que entraron en los últimos 7 días (hora UTC, el más reciente primero).",
+         "IP: los dos últimos números y una marca. Misma marca = MISMA IP; otra marca = IP DIFERENTE, aunque los números coincidan.",
+         "Misma IP no prueba que sea la misma persona: puede ser una casa, un cíber o dos personajes de alguien.", "",
+         "%-20s %-9s %8s  %-19s  %-34s %s" % ("NICK", "USN", "ENTRADAS", "ÚLTIMA", "IP", "COMPARACIÓN")]
+    for usn, q in sorted(quien.items(), key=lambda x: x[1]["u"], reverse=True):
+        otros = sorted({o for i in q["ips"] for o in de_ip[i]} - {usn})
+        ips = [tapar.ip(i) for i, _ in sorted(q["ips"].items(), key=lambda x: x[1], reverse=True)]
+        dice = ("MISMA IP que " + ", ".join("%s (%d)" % (tapar.nick(o), o) for o in otros)) if otros else "diferente" if ips else "no se sabe"
+        s.append("%-20s %-9d %8d  %-19s  %-34s %s" % (tapar.nick(usn), usn, q["n"], q["u"].strftime("%Y-%m-%d %H:%M:%S"),
+                                                     " ".join(ips[:3]) + (" y %d más" % (len(ips) - 3) if len(ips) > 3 else "") or "?", dice))
+    return s if quien else s + ["(nadie)"]
+
+
 def lineas(ent, prod, desde, tapar):
+    e = Entradas(ent)
     for hora, t, nueva in registros(ent, desde):
-        t = tapar.registro(t)
+        r = e.ver(hora, t) if nueva else None
+        t = tapar.registro(t) + (" desde %s" % tapar.ip(r[1]) if r and r[1] else "")
         yield (hora.strftime("%Y-%m-%d %H:%M:%S ") if nueva else " " * 20 + "| ") + t
 
 
@@ -230,7 +340,8 @@ def estado(nombre, tapar):
 
 
 def paquete(nombre, horas):
-    tapar, ent = Tapar(nombre == "prod"), ENTORNOS[nombre]
+    ent = ENTORNOS[nombre]
+    tapar = Tapar(nombre == "prod", apodos(ent))
     desde = datetime.datetime.now(UTC) - datetime.timedelta(hours=horas)
     reg = list(lineas(ent, nombre == "prod", desde, tapar))
     con = consola(ent, horas, tapar)
@@ -242,13 +353,15 @@ def paquete(nombre, horas):
     archivos = {
         "LEEME.txt": estado(nombre, tapar) + ["", "Este paquete trae las últimas %d horas:" % horas,
             "  errores.txt     los errores agrupados: cuántas veces y la última. EMPEZAR POR ACÁ",
-            "  server.log      el registro del juego, con la hora ya puesta. `uN` = usn del jugador",
+            "  jugadores.txt   quién entró en los últimos 7 días, y quién comparte IP con quién",
+            "  server.log      el registro del juego, con la hora ya puesta. `u2000019(Apodo)` = el jugador",
             "  consola.log     lo que salió por consola fuera del registro (caídas sin atender)",
             "  actualizar.log  cada vez que el server cambió de versión, o por qué no pudo",
             "  armado.log      los últimos armados de la imagen",
             "  commits.txt     los últimos 30 commits de la rama", "",
-            "`<tapado>`, `<texto>` = se quitó a propósito (chat, claves, datos personales). De las IP van sólo los dos últimos números: `x.x.112.113`."],
+            "`<tapado>`, `<texto>` = se quitó a propósito (chat, claves, datos personales). IP: `x.x.112.113~k7f2q`, misma marca = misma IP."],
         "errores.txt": errores(reg + con) or ["(ninguno)"],
+        "jugadores.txt": jugadores(ent, tapar),
         "server.log": reg or ["(nada en estas horas)"],
         "consola.log": con or ["(nada)"],
         "actualizar.log": cola(dir_ + "/actualizar.log", 400, tapar),
@@ -266,7 +379,8 @@ def paquete(nombre, horas):
 
 
 AYUDA = """Diagnóstico del Eñeñosbit 2027 (sólo lectura). Órdenes:
-  estado  prueba|prod
+  estado    prueba|prod
+  jugadores prueba|prod
   ultimas prueba|prod [líneas 1..5000, sin nada 200]
   paquete prueba|prod [horas 1..168, sin nada 24]   > archivo.tgz
 """
@@ -275,7 +389,7 @@ AYUDA = """Diagnóstico del Eñeñosbit 2027 (sólo lectura). Órdenes:
 def main(a):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     orden, nombre = (a + ["", ""])[:2]
-    if orden not in ("estado", "ultimas", "paquete") or nombre not in ENTORNOS or len(a) > 3:
+    if orden not in ("estado", "jugadores", "ultimas", "paquete") or nombre not in ENTORNOS or len(a) > 3:
         sys.stderr.write(AYUDA)
         return 2
     num = int(a[2]) if len(a) == 3 and re.fullmatch(r"[0-9]{1,4}", a[2]) else 0
@@ -289,7 +403,10 @@ def main(a):
     if orden == "paquete":
         paquete(nombre, min(num or 24, 168))
         return 0
-    tapar = Tapar(nombre == "prod")
+    tapar = Tapar(nombre == "prod", apodos(ENTORNOS[nombre]))
+    if orden == "jugadores":
+        print("\n".join(jugadores(ENTORNOS[nombre], tapar)))
+        return 0
     ahora = datetime.datetime.now(UTC)
     if orden == "estado":
         print("\n".join(estado(nombre, tapar)))
@@ -304,6 +421,8 @@ def main(a):
 
 if __name__ == "__main__":
     try:
-        sys.exit(main(sys.argv[1:]))
-    except BrokenPipeError:
+        rc = main(sys.argv[1:])
+        sys.stdout.flush()
+    except BrokenPipeError:                                               # quien leía cortó antes: no es un error
         os._exit(0)
+    sys.exit(rc)

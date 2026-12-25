@@ -12,6 +12,9 @@ U=enenosbit-diag; D=/opt/enenos/diag_xyx
 printf '%s\n' "$LLAVE" | ssh-keygen -lf - >/dev/null || { echo "esa llave no se entiende"; exit 1; }
 install -d -o root -g root -m 755 "$D"
 [ "$AQUI" = "$D" ] || install -o root -g root -m 755 "$AQUI"/{diag_xyx.py,diag_xyx_entrada.sh,instalar.sh} "$D/"
+# la clave de las marcas de IP: una sola vez (si cambia, las marcas viejas dejan de coincidir con las nuevas)
+[ -s "$D/clave_ip" ] || ( umask 077; head -c 32 /dev/urandom | base64 -w0 > "$D/clave_ip" )
+chown root:root "$D/clave_ip"; chmod 600 "$D/clave_ip"
 id "$U" >/dev/null 2>&1 || useradd --system --create-home --home-dir "/home/$U" --shell /bin/sh "$U"
 T="$(mktemp)"; echo "$U ALL=(root) NOPASSWD: $D/diag_xyx.py" > "$T"
 visudo -cqf "$T" && install -o root -g root -m 440 "$T" "/etc/sudoers.d/$U"; rm -f "$T"
