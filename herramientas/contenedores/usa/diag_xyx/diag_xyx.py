@@ -23,7 +23,7 @@ marca = misma IP, otra marca = otra IP. La marca lleva una clave que sólo lee r
 ⚠ La carpeta de registros la escribe el CONTENEDOR (código del repo): se abre sin seguir enlaces, para que un enlace
 puesto ahí no haga leer a root otro archivo del VPS.
 """
-import base64, collections, datetime, fcntl, hashlib, hmac, io, json, os, re, stat, subprocess, sys, tarfile
+import base64, collections, datetime, fcntl, hashlib, hmac, io, json, os, re, sqlite3, stat, subprocess, sys, tarfile
 
 os.environ["PATH"] = "/usr/sbin:/usr/bin:/sbin:/bin"
 UTC = datetime.timezone.utc
@@ -96,8 +96,20 @@ def apodos(ent):
     try:
         d = abrir_en_volumen(ent, "cuentas")
         try:
-            with os.fdopen(os.open("cuenta.json", os.O_RDONLY | os.O_NOFOLLOW, dir_fd=d), encoding="utf-8") as f:
-                cs = json.load(f).get("cuentas") or {}
+            # ★ 26-dic: con cuenta.db (SQLite), manda la base. `immutable`: root no crea ni toca los archivos -wal/-shm del
+            #   contenedor (un personaje de hace segundos puede faltar). Se abre por el descriptor: sin seguir enlaces.
+            try:
+                fd = os.open("cuenta.db", os.O_RDONLY | os.O_NOFOLLOW, dir_fd=d)
+            except FileNotFoundError:
+                with os.fdopen(os.open("cuenta.json", os.O_RDONLY | os.O_NOFOLLOW, dir_fd=d), encoding="utf-8") as f:
+                    cs = json.load(f).get("cuentas") or {}
+            else:
+                try:
+                    q = sqlite3.connect("file:/proc/self/fd/%d?mode=ro&immutable=1" % fd, uri=True)
+                    cs = {k: json.loads(x) for k, x in q.execute("SELECT clave, texto FROM cuentas")}
+                    q.close()
+                finally:
+                    os.close(fd)
         finally:
             os.close(d)
         out = {}
