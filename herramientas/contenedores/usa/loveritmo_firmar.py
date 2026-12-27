@@ -12,13 +12,13 @@ import base64
 import hashlib
 import json
 import os
-import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+sys.path[:0] = [str(Path(__file__).resolve().parents[3]), str(Path(__file__).resolve().parent)]
+import subir_lista  # noqa: E402
 from servidor import firma_ed25519 as ed  # noqa: E402
 
 VPS = "root@185.147.157.33"
@@ -36,14 +36,11 @@ def b64u(b):
     return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
 
 
-def ssh(*args, **kw):
-    return subprocess.run(["ssh", "-i", LLAVE_SSH, VPS, *args], check=True, **kw)
-
-
 def main():
     claves = Path(os.environ.get("ENENOS_CLAVES") or sys.exit("⛔ falta ENENOS_CLAVES (la carpeta con publicacion_actual.pem)"))
     subir = "--no-subir" not in sys.argv
-    carga = json.loads(ssh("cat", CONTENIDO, capture_output=True).stdout.decode("utf-8"))
+    ssh = subir_lista.conexion(VPS, LLAVE_SSH)
+    carga = json.loads(subir_lista.traer(ssh, CONTENIDO).decode("utf-8"))
     assert carga.get("juego") == "loveritmo" and carga.get("files"), "no es el contenido de la lista de Love Ritmo"
     host, _, puerto = carga["servidor"].rpartition(":")
     assert host.count(".") == 3 and puerto.isdigit(), "el servidor tiene que ser IPv4:puerto"
@@ -66,9 +63,8 @@ def main():
         Path(tempfile.gettempdir(), "loveritmo_lista.jws").write_text(jws, "ascii")
         print("(sin subir: quedó en", Path(tempfile.gettempdir(), "loveritmo_lista.jws"), ")")
         return
-    ssh(f"[ -f {DESTINO} ] && cp {DESTINO} {DESTINO}.antes; cat > {DESTINO}.nueva && chmod 644 {DESTINO}.nueva "
-        f"&& mv {DESTINO}.nueva {DESTINO} && sha256sum {DESTINO} | cut -c1-16", input=jws.encode("ascii"))
-    print("subida:", DESTINO, "· local", hashlib.sha256(jws.encode("ascii")).hexdigest()[:16])
+    pedazos, pesa = subir_lista.publicar(ssh, DESTINO, jws.encode("ascii"))       # entera o nada: ver subir_lista.py
+    print("publicada y comprobada:", DESTINO, "·", hashlib.sha256(jws.encode("ascii")).hexdigest()[:16], f"· {pesa // 1024} KB en {pedazos} pedazos")
 
 
 if __name__ == "__main__":
