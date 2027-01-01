@@ -955,6 +955,11 @@ _aud = P._propia().execute("SELECT accion, detalle FROM auditoria ORDER BY id DE
 ok(cod == 200 and ultimo_post()["cuerpo"] == {"restablecer": True} and "de fábrica" in _aud["detalle"], "volver al de fábrica viaja solo")
 cod, _ = lr(MLR, "POST", "horario", {"activo": False}, entorno="test")
 ok(cod == 200 and ultimo_post()["cuerpo"] == {"activo": False}, "apagarlo, en PRUEBA: sólo viaja `activo`")
+FIJO = {"tipos": {"golden": {"exp": 0, "beat": 0, "exp_fijo": 1000, "beat_fijo": 1000, "estrellas": 100}}}
+cod, _ = lr(MLR, "POST", "horario", {"tipos": {"golden": dict(FIJO["tipos"]["golden"], colado=7)}})
+_aud = P._propia().execute("SELECT accion, detalle FROM auditoria ORDER BY id DESC LIMIT 1").fetchone()
+ok(cod == 200 and ultimo_post()["cuerpo"] == FIJO and "golden +0/+0 % y +1000/+1000/+100 fijos" in _aud["detalle"],
+   f"★ 31-dic: las cantidades fijas de Golden Time viajan y quedan en la auditoría ({_aud['detalle']})")
 _faltan = {k: v for k, v in HORARIO["dias"].items() if k != "domingo"}
 for mal, que in (({}, "vacío"), ({"activo": 1}, "activo no booleano"), ({"restablecer": "si"}, "restablecer con texto"),
                  ({"dias": _faltan}, "falta el domingo (quedaría sin bonos)"), ({"dias": dict(SEMANA, feriado=[])}, "un día que no existe"),
@@ -962,7 +967,8 @@ for mal, que in (({}, "vacío"), ({"activo": 1}, "activo no booleano"), ({"resta
                  ({"dias": dict(SEMANA, lunes=[[True, 12, "exp"]])}, "hora booleana"), ({"dias": dict(SEMANA, lunes=[[1, 2]])}, "franja de dos"),
                  ({"dias": dict(SEMANA, lunes=[[1, 2, "<b>"]])}, "tipo raro"), ({"dias": dict(SEMANA, lunes=[[1, 2, "exp"]] * 49)}, "49 franjas"),
                  ({"tipos": {"exp": {"exp": -1, "beat": 0}}}, "porcentaje negativo"), ({"tipos": {"exp": {"exp": 50}}}, "falta un porcentaje"),
-                 ({"tipos": {"exp": 50}}, "tipo sin porcentajes"), ({"tipos": []}, "tipos no es un objeto")):
+                 ({"tipos": {"exp": 50}}, "tipo sin porcentajes"),
+                 ({"tipos": {"golden": {"exp": 0, "beat": 0, "estrellas": -1}}}, "estrellas negativas"), ({"tipos": []}, "tipos no es un objeto")):
     n = len(VISTO)
     cod, _ = lr(JEFA, "POST", "horario", mal)
     ok(cod == 400 and len(VISTO) == n, f"⟲ horario, {que}: 400 y no viaja ({cod})")

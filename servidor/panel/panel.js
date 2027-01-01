@@ -3298,6 +3298,8 @@ const horPuede = J => puedeG(J, 'horario');
 const horEstado = J => (J.g.hor = J.g.hor || { d: null, B: null, orig: '', t: 0, err: null, errG: null, pincel: null, cargando: false, guardando: false });
 const horSucio = J => !!(J && J.g && J.g.hor && J.g.hor.B && horPuede(J) && ser(J.g.hor.B) !== J.g.hor.orig);
 const HOR_ID = /^[a-z0-9_]{1,20}$/;
+/* ★ 31-dic: cantidades FIJAS por canción (Golden Time): sólo en los tipos en que el juego las manda */
+const HOR_FIJO = [['exp_fijo', 'EXP'], ['beat_fijo', 'Beat'], ['estrellas', 'Estrellas']];
 const HOR_VER = { exp: ['EXP', 'exp'], beat: ['Beat', 'beat'], golden: ['Golden', 'golden'], finde: ['Finde', 'ambos'] };      // id → texto corto, color
 const horCorto = (E, q) => (HOR_VER[q] || [String((E.d.tipos[q] || {}).nombre || q).slice(0, 8)])[0];
 const horColor = q => (HOR_VER[q] || ['', 'ambos'])[1];
@@ -3337,16 +3339,22 @@ function horHoras(B) {
   const t = { exp: 0, beat: 0, algo: 0 };
   HB_DIAS.forEach(([d]) => horMin(B.dias[d]).forEach(([a, b, q]) => {
     const p = B.tipos[q] || {}, n = (b - a) / 60;
-    if (p.exp) t.exp += n; if (p.beat) t.beat += n; if (p.exp || p.beat) t.algo += n;
+    const e = p.exp || p.exp_fijo, b2 = p.beat || p.beat_fijo;
+    if (e) t.exp += n; if (b2) t.beat += n; if (e || b2 || p.estrellas) t.algo += n;
   }));
   return t;
 }
 const horNum = n => String(Math.round(n * 10) / 10).replace('.', ',');
-const horPct = p => [p.exp ? `EXP +${Number(p.exp)} %` : '', p.beat ? `Beat +${Number(p.beat)} %` : ''].filter(Boolean).join(' y ') || 'sin bono';
+const horPct = p => {
+  const pct = [p.exp ? `EXP +${Number(p.exp)} %` : '', p.beat ? `Beat +${Number(p.beat)} %` : ''].filter(Boolean).join(' y ');
+  const fijo = HOR_FIJO.filter(([c]) => p[c]).map(([c, nom]) => `+${Number(p[c])} ${nom}`).join(', ');
+  return [pct, fijo ? `${fijo} por canción` : ''].filter(Boolean).join(' · ') || 'sin bono';
+};
 /* lo que contestó el juego → el estado y el borrador (sólo los campos que viajan) */
 function horPoner(E, d) {
   const tipos = {}, dias = {};
-  Object.keys(d.tipos || {}).filter(k => HOR_ID.test(k)).forEach(k => { tipos[k] = { exp: Number(d.tipos[k].exp) || 0, beat: Number(d.tipos[k].beat) || 0 }; });
+  Object.keys(d.tipos || {}).filter(k => HOR_ID.test(k)).forEach(k => { tipos[k] = { exp: Number(d.tipos[k].exp) || 0, beat: Number(d.tipos[k].beat) || 0 };
+    HOR_FIJO.forEach(([c]) => { if (c in d.tipos[k]) tipos[k][c] = Number(d.tipos[k][c]) || 0; }); });
   HB_DIAS.forEach(([x]) => { dias[x] = horViaje(horMin((d.dias || {})[x] || [])); });
   E.d = Object.assign({}, d, { tipos: d.tipos || {} });
   E.B = { activo: d.activo !== false, tipos, dias };
@@ -3385,7 +3393,7 @@ function cuerpoHorario(J) {
   const vivo = a ? `<div class="conclusion ok">${ic('check', 's20')}<div><b>Ahora corre: ${esc(cap(String(a.nombre || a.tipo)))}.</b> ${esc(horPct(a))}${a.hasta ? ` hasta las ${esc(a.hasta)}` : ''}.<small>En el juego es ${esc(d.hora || '')} (${esc(d.zona || 'hora de Perú')}).</small></div></div>`
     : `<div class="conclusion mirar">${ic('clock', 's20')}<div><b>${d.activo === false ? 'Los bonos están apagados.' : 'Ahora no corre ningún bono.'}</b><small>En el juego es ${esc(d.hora || '')} (${esc(d.zona || 'hora de Perú')}).</small></div></div>`;
   const pincel = (q, t) => `<button type="button" class="btn chico ${E.pincel === q ? '' : 'fantasma'} hb-p hb-${q ? horColor(q) : 'no'}" data-accion="g-hor-pincel" data-q="${esc(q)}" aria-pressed="${E.pincel === q}">${esc(t)}</button>`;
-  const num = (k, c, nom) => `<label class="jc-unid"><span>${nom} +</span><input type="number" class="lc-num" min="0" max="${Number(max[c]) || 1000}" step="1" inputmode="numeric" data-hor="pct" data-k="${esc(k)}" data-c="${c}" value="${B.tipos[k][c]}" aria-label="${esc(horNombre(E, k))}: % de ${nom}"${dis(ro)}><span>%</span></label>`;
+  const num = (k, c, nom, fijo) => `<label class="jc-unid"><span>${nom} +</span><input type="number" class="lc-num" min="0" max="${Number(max[c]) || 1000}" step="1" inputmode="numeric" data-hor="pct" data-k="${esc(k)}" data-c="${c}" value="${B.tipos[k][c]}" aria-label="${esc(horNombre(E, k))}: ${fijo ? `${nom} por canción` : `% de ${nom}`}"${dis(ro)}><span>${fijo ? 'por canción' : '%'}</span></label>`;
   const filas = Array.from({ length: 24 }, (_, h) => `<tr><th scope="row">${dos(h)}:00</th>${HB_DIAS.map(([dia, , nom]) => {
     const c = horCelda(B.dias[dia], h), que = c.q ? horNombre(E, c.q) + (c.media ? ` (${c.txt})` : '') : 'sin bono';
     return `<td><button type="button" class="hb-c hb-${c.q ? horColor(c.q) : 'no'}${c.media ? ' hb-media' : ''}" data-accion="g-hor-celda" data-d="${dia}" data-h="${h}" aria-label="${nom} ${dos(h)}:00: ${esc(que)}"${c.media ? ` title="${esc(c.txt)}"` : ''}${dis(ro)}>${c.q ? esc(horCorto(E, c.q)) : ''}</button></td>`;
@@ -3395,7 +3403,7 @@ function cuerpoHorario(J) {
     <div class="caja-cuerpo">
       <p class="jc-nota">${ic('info', 's14')} La EXP y el Beat suben <b>solos</b> en estas horas, para todos, en <b>${esc(d.zona || 'hora de Perú')}</b>. Cuenta la hora en que empieza la canción, y el juego avisa a los conectados cuando un bono empieza o termina.${horPuede(J) ? '' : ' <b>Para cambiarlo hace falta el permiso «Cambiar el horario de bonos», que asigna un ADMIN.</b>'}</p>
       <div class="hb-barra"><label class="lc-check"><input type="checkbox" data-hor="activo"${B.activo ? ' checked' : ''}${dis(ro)}><span><b>Activo</b><span>Si se apaga, no corre ningún bono.</span></span></label></div>
-      <div class="hor-tipos">${ids.map(k => `<div class="hor-tipo"><span class="hor-m hb-${horColor(k)}" aria-hidden="true"></span><b>${esc(horNombre(E, k))}</b>${num(k, 'exp', 'EXP')}${num(k, 'beat', 'Beat')}</div>`).join('')}</div>
+      <div class="hor-tipos">${ids.map(k => `<div class="hor-tipo"><span class="hor-m hb-${horColor(k)}" aria-hidden="true"></span><b>${esc(horNombre(E, k))}</b>${HOR_FIJO.filter(([c]) => c in B.tipos[k]).map(([c, nom]) => num(k, c, nom, true)).join('')}${num(k, 'exp', 'EXP')}${num(k, 'beat', 'Beat')}</div>`).join('')}</div>
       ${ro ? '' : `<div class="hb-barra"><span class="tenue">Pinte con:</span><span class="hb-pinceles" role="group" aria-label="Pincel">${ids.map(k => pincel(k, horNombre(E, k))).join('')}${pincel('', 'Borrar')}</span></div>`}
       <p class="sub" id="gHorRes">${horResumen(B)}</p>
       ${medias ? `<p class="jc-nota">${ic('info', 's14')} Las celdas rayadas tienen el bono sólo una parte de la hora (pase el mouse para ver cuál). Si las pinta, pasan a la hora entera; las demás no cambian.</p>` : ''}
@@ -3450,7 +3458,7 @@ function accionHor(J, a) {
 function cambioHor(J, el, final) {
   const E = horEstado(J), B = E.B, k = el.dataset.hor; if (!B || !horPuede(J) || E.guardando) return;
   if (k === 'activo') { if (!final) return; B.activo = !!el.checked; E.errG = null; pintarHorario(J, '[data-hor="activo"]'); pintarAccJ(); return; }
-  const t = B.tipos[el.dataset.k], c = el.dataset.c; if (k !== 'pct' || !t || !(c === 'exp' || c === 'beat')) return;
+  const t = B.tipos[el.dataset.k], c = el.dataset.c; if (k !== 'pct' || !t || !(c === 'exp' || c === 'beat' || (c in t && HOR_FIJO.some(f => f[0] === c)))) return;
   if (el.value === '' && !final) return;
   const tope = Number((E.d.maximos || {})[c]) || 1000, n = Math.max(0, Math.min(tope, Math.round(Number(el.value) || 0)));
   if (final && String(n) !== el.value) el.value = n;

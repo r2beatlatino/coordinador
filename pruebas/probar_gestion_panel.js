@@ -194,6 +194,15 @@ run(`
   ok(run(`!horSucio(H) && H.g.hor.errG === null && !hayCambios()`), 'guardado: sin cambios pendientes');
   await run(`(async () => { pedidos = []; proxima = { ok: true, status: 200, d: Object.assign(ESTADO_H(), { de_fabrica: true, por: null, cuando: null }) }; accionHor(H, boton('g-hor-fabrica')); await tic(); })()`);
   ok(run(`JSON.stringify(pedidos[0].cuerpo.cuerpo) === '{"restablecer":true}' && /Rige el horario de fábrica/.test(cuerpoHorario(H))`), 'volver al de fábrica: {restablecer: true}');
+  await run(`(async () => { globalThis.HF = pagina('loveritmo', CAP_H, BASE.concat(['horario']), 'moderador'); HF.tab = 'horario'; S.jc = HF;
+    var fijo = { nombre: 'Golden Time', exp: 0, beat: 0, exp_fijo: 1000, beat_fijo: 1000, estrellas: 100 }, d = ESTADO_H();
+    d.tipos.golden = fijo; d.ahora = Object.assign({ tipo: 'golden', hasta: '23:00' }, fijo); d.maximos = { exp: 300, beat: 150, exp_fijo: 9999, beat_fijo: 9999, estrellas: 1000 };
+    proxima = { ok: true, status: 200, d }; await cargarHorario(HF); })()`);
+  const gf = run(`cuerpoHorario(HF)`);
+  ok((gf.match(/data-c="(exp_fijo|beat_fijo|estrellas)"/g) || []).length === 3 && /\+1000 EXP, \+1000 Beat, \+100 Estrellas por canción hasta las 23:00/.test(gf) && /<b>3,5 h<\/b> con más EXP/.test(gf) && run(`!horSucio(HF)`),
+    '★ 31-dic: las cantidades fijas se ven sólo en Golden Time, y cuentan en las horas');
+  run(`cambioHor(HF, { value: '5000', dataset: { hor: 'pct', k: 'golden', c: 'estrellas' } }, true); cambioHor(HF, { value: '50', dataset: { hor: 'pct', k: 'exp', c: 'estrellas' } }, true);`);
+  ok(run(`HF.g.hor.B.tipos.golden.estrellas === 1000 && !('estrellas' in HF.g.hor.B.tipos.exp) && horSucio(HF)`), '⟲ con su tope, y no se le cuelan a un tipo que no las tiene');
   await run(`(async () => { globalThis.HM = pagina('loveritmo', CAP_H, BASE, 'moderador'); HM.tab = 'horario'; proxima = { ok: true, status: 200, d: ESTADO_H() }; await cargarHorario(HM); pedidos = [];
     HM.g.hor.pincel = 'exp'; accionHor(HM, boton('g-hor-celda', { d: 'martes', h: '3' })); accionHor(HM, boton('g-hor-guardar')); accionHor(HM, boton('g-hor-fabrica')); cambioHor(HM, { checked: false, dataset: { hor: 'activo' } }, true); await tic(); })()`);
   ok(run(`pedidos.length === 0 && HM.g.hor.B.activo && HM.g.hor.B.dias.martes.length === 0 && !/g-hor-guardar|g-hor-pincel/.test(cuerpoHorario(HM)) && /asigna un ADMIN/.test(cuerpoHorario(HM)) && (cuerpoHorario(HM).match(/hb-c [^>]* disabled>/g) || []).length === 168`),
