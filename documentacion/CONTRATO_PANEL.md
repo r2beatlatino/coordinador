@@ -76,6 +76,9 @@ declara `horario`. Mirarla es de base; cambiarla pide el permiso asignable **«C
 
 - Los tipos, sus nombres y sus topes los dice el juego: el panel no los tiene escritos. Las horas van enteras (`0` a `24`)
   o en texto `"HH:MM"`.
+- ★ 31-dic: un tipo puede traer además cantidades **fijas por canción**: `exp_fijo`, `beat_fijo` y `estrellas` (hoy, el
+  Golden Time de Love Bit). El panel enseña esos campos sólo donde el juego los manda, con su tope en `maximos`, y los
+  devuelve al guardar.
 - El Coordinador rearma el cuerpo y exige **los siete días** en `dias` (en el juego, un día que falta queda sin bonos).
   Que las franjas no se pisen y los topes los controla el juego.
 

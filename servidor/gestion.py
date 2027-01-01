@@ -993,6 +993,7 @@ def _id_c1(v):
 
 # ★ 15-dic · el HORARIO DE BONOS del contrato. Las horas van enteras (0-24) o en texto «HH:MM»; los porcentajes, enteros.
 C1_DIAS = ("lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo")
+C1_FIJOS = ("exp_fijo", "beat_fijo", "estrellas")      # ★ 31-dic: cantidades por canción (Golden Time); opcionales
 C1_FRANJAS_MAX = 48                                       # por día (una cada media hora)
 _C1_TIPO = re.compile(r"^[a-z0-9_]{1,20}$")
 _C1_HORA = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -1025,7 +1026,10 @@ def _horario_c1(c):
             pct = {x: _ent(v.get(x), 0, 1000) for x in ("exp", "beat")} if isinstance(v, dict) else {"exp": None}
             if None in pct.values():
                 return mal("Los porcentajes tienen que ser números enteros, desde 0.")
-            out["tipos"][k] = pct
+            fijos = {x: _ent(v[x], 0, 30000) for x in C1_FIJOS if x in v}
+            if None in fijos.values():
+                return mal("Las cantidades por canción tienen que ser números enteros, desde 0.")
+            out["tipos"][k] = {**pct, **fijos}
     if "dias" in c:
         d = c["dias"]
         if not isinstance(d, dict) or set(d) != set(C1_DIAS):
@@ -1056,7 +1060,9 @@ def _horario_txt(c):
         m = lambda h: int(h[:2]) * 60 + int(h[3:]) if isinstance(h, str) else h * 60
         partes.append(f"{sum(m(b) - m(a) for fs in c['dias'].values() for a, b, _t in fs) / 60:g} h por semana")
     if "tipos" in c:
-        partes.append("EXP/Beat: " + ", ".join(f"{k} +{v['exp']}/+{v['beat']} %" for k, v in c["tipos"].items()))
+        partes.append("EXP/Beat: " + ", ".join(
+            f"{k} +{v['exp']}/+{v['beat']} %" + (" y +" + "/+".join(str(v.get(x, 0)) for x in C1_FIJOS) + " fijos" if any(x in v for x in C1_FIJOS) else "")
+            for k, v in c["tipos"].items()))
     return " · ".join(partes)[:200]
 
 
